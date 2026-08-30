@@ -14,8 +14,8 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import type { Configuracao } from '../../src/composition/configuracao.js';
 import { montarAplicacao } from '../../src/composition/montar.js';
+import { CHAVE_SERVICO, configuracaoDeTeste } from '../configuracao-de-teste.js';
 import { criarClientePrisma } from '../../src/infrastructure/postgres/cliente.js';
 import { criarServidor } from '../../src/interfaces/http/servidor.js';
 import {
@@ -67,9 +67,6 @@ async function corpoDe<T>(resposta: Response): Promise<T> {
   return (await resposta.json()) as T;
 }
 
-const CHAVE_SERVICO = 'chave-de-teste-servico';
-const CHAVE_ADMIN = 'chave-de-teste-admin';
-
 const prisma = criarClientePrisma(process.env.DATABASE_URL as string);
 
 let servidor: FastifyInstance;
@@ -79,23 +76,7 @@ let armazenamento: string;
 beforeAll(async () => {
   armazenamento = await mkdtemp(join(tmpdir(), 'docint-e2e-'));
 
-  const configuracao: Configuracao = {
-    porta: 0,
-    nivelDeLog: 'error',
-    logBonito: false,
-    urlDoBanco: process.env.DATABASE_URL as string,
-    consumidores: new Map([
-      [CHAVE_SERVICO, { nome: 'atendimento', papel: 'servico' }],
-      [CHAVE_ADMIN, { nome: 'operacao', papel: 'admin' }],
-    ]),
-    diretorioDeArmazenamento: armazenamento,
-    tamanhoMaximoBytes: 20_000,
-    workerId: 'worker-de-teste',
-    leaseTarefaMs: 300_000,
-    workerLote: 1,
-    workerIntervaloOciosoMs: 1_000,
-    workerRecuperacaoMs: 30_000,
-  };
+  const configuracao = configuracaoDeTeste({ diretorioDeArmazenamento: armazenamento });
 
   const aplicacao = montarAplicacao(configuracao);
   servidor = await criarServidor({

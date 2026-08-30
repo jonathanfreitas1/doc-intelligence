@@ -42,7 +42,23 @@ export function apresentarDocumento(visao: VisaoDoDocumento): Record<string, unk
         ? null
         : { tipo: documento.tipoDetectado, confianca: documento.confiancaClassificacao },
 
-    extracao: null,
+    // Valor e confiança lado a lado: quem consome precisa dos dois para
+    // decidir se aceita o campo sem conferir.
+    extracao:
+      visao.extracao === null
+        ? null
+        : {
+            versao: visao.extracao.versao,
+            origem: visao.extracao.origem,
+            campos: Object.fromEntries(
+              Object.entries(visao.extracao.campos).map(([campo, valor]) => [
+                campo,
+                { valor, confianca: visao.extracao?.confiancaPorCampo?.[campo] ?? null },
+              ]),
+            ),
+            extraidoEm: visao.extracao.criadaEm.toISOString(),
+          },
+
     nomeProposto: documento.nomeProposto,
 
     roteamento:

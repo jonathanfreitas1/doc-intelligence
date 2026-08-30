@@ -149,6 +149,62 @@ faz com que ninguém saiba o que está exercitando ao rodar a suíte.
 
 **Encaminhamento:** aceito.
 
+---
+
+### D-007 · Oitava porta: `ProcessamentoRepositorio` — 2026-08-30
+
+**Especificação dizia:** [`05-arquitetura.md`](05-arquitetura.md) §5.2 lista
+seis portas; a D-004 já acrescentara a sétima (`GeradorDeId`).
+
+**O que foi implementado:** uma porta separada para o que o processamento
+persiste — tentativas, extrações e o desfecho do documento.
+
+**Por quê:** são agregados diferentes. `DocumentoRepositorio` cuida da
+identidade do documento e dos seus recebimentos; este cuida do histórico de
+execução. Enfiar os dois na mesma porta produziria uma interface de quinze
+métodos com duas responsabilidades — e o motivo pelo qual `concluirComSucesso`
+existe (gravar extração e documento na mesma transação) não faria sentido na
+outra.
+
+**Efeito:** nenhum requisito muda.
+
+**Encaminhamento:** aceito. Numa revisão, `§5.2` passa a listar oito portas.
+
+---
+
+### D-008 · `identificar()` na porta do extrator — 2026-08-30
+
+**Especificação dizia:** [ADR-004](adr/ADR-004-porta-extrator.md) afirma que "a
+porta não conhece prompt", e que expor prompt na porta faria o domínio conhecer
+a técnica de implementação de um fornecedor específico.
+
+**O que foi implementado:** a porta ganhou `identificar(etapa, tipo?)`, que
+devolve fornecedor, modelo, id e hash do prompt, e versão do schema — **sem o
+texto do prompt** e sem fazer chamada nenhuma.
+
+**Por quê:** duas exigências da própria especificação tornaram isso necessário.
+A tentativa é gravada **antes** da chamada (RNF-36, docs/07 §7.4), e precisa da
+procedência naquele momento; e a guarda de idempotência compara exatamente a
+combinação documento + prompt + hash + modelo + schema (RF-M12), que também
+precisa ser conhecida antes de decidir se vale gastar.
+
+Sem isso, a primeira versão deste código abria a tentativa com os campos
+preenchidos como `'pendente'` e a guarda comparava um `promptId` montado à mão
+a partir do nome do tipo — ou seja, a rastreabilidade e a economia viravam
+teatro.
+
+**Por que não contradiz o ADR-004:** o que o ADR protege é o domínio não
+receber nem escolher a redação do prompt, e isso continua valendo — quem decide
+o texto é o adaptador. O que se expõe agora é apenas a **procedência**, que é
+dado de auditoria, não técnica de implementação.
+
+**Efeito:** o ADR-004 permanece válido; a suíte de contrato
+(`extrator-de-documento.contrato.ts`) passou a verificar que todo adaptador
+declara essa identificação corretamente, inclusive que classificação e extração
+usam prompts distintos.
+
+**Encaminhamento:** aceito. O ADR-004 ganha uma nota numa revisão futura.
+
 ## Modelo de entrada
 
 ```

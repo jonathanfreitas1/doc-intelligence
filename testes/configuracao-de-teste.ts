@@ -1,0 +1,39 @@
+/**
+ * Configuração completa para testes, com sobrescritas pontuais.
+ *
+ * Existe porque montar o objeto à mão em cada teste fazia com que TODO campo
+ * novo na configuração quebrasse os testes — três vezes seguidas. O valor
+ * padrão fica num lugar só, e o teste declara apenas o que é relevante para
+ * ele, o que também deixa mais óbvio o que cada teste está exercitando.
+ */
+
+import type { Configuracao } from '../src/composition/configuracao.js';
+
+export const CHAVE_SERVICO = 'chave-de-teste-servico';
+export const CHAVE_ADMIN = 'chave-de-teste-admin';
+
+export function configuracaoDeTeste(sobrescritas: Partial<Configuracao> = {}): Configuracao {
+  return {
+    porta: 0,
+    nivelDeLog: 'error',
+    logBonito: false,
+    urlDoBanco: process.env.DATABASE_URL as string,
+    consumidores: new Map([
+      [CHAVE_SERVICO, { nome: 'atendimento', papel: 'servico' }],
+      [CHAVE_ADMIN, { nome: 'operacao', papel: 'admin' }],
+    ]),
+    diretorioDeArmazenamento: '/tmp/docint-teste',
+    tamanhoMaximoBytes: 20_000,
+    extrator: 'mock',
+    cenarioDoMock: 'sucesso-rapido',
+    // Curto de propósito: o cenário de timeout precisa estourá-lo sem fazer a
+    // suíte esperar 45 segundos.
+    timeoutDaChamadaMs: 2_000,
+    workerId: 'worker-de-teste',
+    leaseTarefaMs: 300_000,
+    workerLote: 1,
+    workerIntervaloOciosoMs: 50,
+    workerRecuperacaoMs: 30_000,
+    ...sobrescritas,
+  };
+}
