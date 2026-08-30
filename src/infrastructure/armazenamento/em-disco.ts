@@ -37,7 +37,6 @@ export class ArmazenamentoEmDisco implements ArmazenamentoDeArquivos {
   readonly #base: string;
   readonly #temporarios: string;
   readonly #definitivos: string;
-  #preparado = false;
 
   constructor(diretorioBase: string) {
     this.#base = resolve(diretorioBase);
@@ -136,11 +135,22 @@ export class ArmazenamentoEmDisco implements ArmazenamentoDeArquivos {
     return detectado?.mime ?? null;
   }
 
+  /**
+   * Sem cache de "já preparei".
+   *
+   * A versão anterior guardava um booleano e pulava o `mkdir` nas chamadas
+   * seguintes. Parecia uma otimização óbvia e criava uma fragilidade real: se
+   * o diretório sumisse em tempo de execução — volume desmontado, `tmpfs`
+   * limpo, alguém apagando a pasta — TODA operação seguinte falhava com 500,
+   * sem chance de recuperação e sem reiniciar o processo. Foi assim que
+   * descobri: apaguei `storage/` e a API em execução passou a errar em tudo.
+   *
+   * `mkdir -p` é idempotente e custa uma syscall. A 800 documentos por dia,
+   * trocar recuperação automática por essa economia é um mau negócio.
+   */
   async #prepararDiretorios(): Promise<void> {
-    if (this.#preparado) return;
     await mkdir(this.#temporarios, { recursive: true });
     await mkdir(this.#definitivos, { recursive: true });
-    this.#preparado = true;
   }
 
   #caminhoTemporario(referencia: string): string {

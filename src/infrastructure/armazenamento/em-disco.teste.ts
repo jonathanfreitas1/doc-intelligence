@@ -196,6 +196,24 @@ describe('ciclo temporário → definitivo', () => {
   it('ler uma chave inexistente lança em vez de devolver fluxo vazio', async () => {
     await expect(armazenamento.ler('nunca-existiu.jpg')).rejects.toThrow();
   });
+
+  it('se recupera se o diretório sumir em tempo de execução', async () => {
+    // Volume desmontado, tmpfs limpo, alguém apagando a pasta. Com o `mkdir`
+    // cacheado, toda operação seguinte falhava até reiniciar o processo.
+    const primeiro = await armazenamento.receber(fluxoDe(jpegFicticio()), {
+      tamanhoMaximoBytes: LIMITE,
+    });
+    await armazenamento.efetivar(primeiro.referenciaTemporaria, 'antes.jpg');
+
+    await rm(base, { recursive: true, force: true });
+
+    const depois = await armazenamento.receber(fluxoDe(pngFicticio()), {
+      tamanhoMaximoBytes: LIMITE,
+    });
+    await armazenamento.efetivar(depois.referenciaTemporaria, 'depois.png');
+
+    expect(await armazenamento.existe('depois.png')).toBe(true);
+  });
 });
 
 describe('travessia de diretório (RNF-16)', () => {
