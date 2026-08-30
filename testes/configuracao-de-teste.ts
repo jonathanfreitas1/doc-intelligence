@@ -38,6 +38,7 @@ export function configuracaoDeTeste(sobrescritas: Partial<Configuracao> = {}): C
     workerLote: 1,
     workerIntervaloOciosoMs: 50,
     workerRecuperacaoMs: 30_000,
+    workerMedicaoMs: 30_000,
     ...sobrescritas,
   };
 }

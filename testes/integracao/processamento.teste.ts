@@ -29,7 +29,7 @@ import { PostgresFilaDeTrabalho } from '../../src/infrastructure/postgres/fila-d
 import { PostgresProcessamentoRepositorio } from '../../src/infrastructure/postgres/processamento-repositorio.js';
 import { RelogioDoSistema } from '../../src/infrastructure/relogio-do-sistema.js';
 import type { TipoDocumento } from '../../src/domain/tipo-documento.js';
-import { RegistradorEmMemoria } from '../dubles/dubles.js';
+import { AuditoriaEmMemoria, RegistradorEmMemoria } from '../dubles/dubles.js';
 import { jpegFicticio } from '../fixtures/arquivos-ficticios.js';
 
 const prisma = criarClientePrisma(process.env.DATABASE_URL as string);
@@ -43,6 +43,7 @@ const ids = new GeradorUlid();
 let armazenamentoDir: string;
 let armazenamento: ArmazenamentoEmDisco;
 let registrador: RegistradorEmMemoria;
+let auditoria: AuditoriaEmMemoria;
 
 interface Montagem {
   readonly extrator: ExtratorMock;
@@ -67,6 +68,7 @@ function montar(cenario: Cenario, tipoForcado?: TipoDocumento): Montagem {
       relogio,
       ids,
       registrador,
+      auditoria,
       opcoes: { timeoutDaChamadaMs: 300 },
       // Jitter fixo: o backoff precisa ser previsível no teste.
       sortear: () => 0,
@@ -82,6 +84,7 @@ async function receberDocumento(semente = 1): Promise<string> {
     relogio,
     ids,
     registrador,
+    auditoria,
     tamanhoMaximoBytes: 1_000_000,
   });
 
@@ -112,6 +115,7 @@ beforeEach(async () => {
   armazenamentoDir = await mkdtemp(join(tmpdir(), 'docint-proc-'));
   armazenamento = new ArmazenamentoEmDisco(armazenamentoDir);
   registrador = new RegistradorEmMemoria();
+  auditoria = new AuditoriaEmMemoria();
 });
 
 afterEach(async () => {

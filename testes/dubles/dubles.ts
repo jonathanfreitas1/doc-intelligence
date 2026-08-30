@@ -24,6 +24,7 @@ import type {
 } from '../../src/ports/documento-repositorio.js';
 import type { GeradorDeId } from '../../src/ports/gerador-de-id.js';
 import type { DadosDoEvento, NivelDeLog, Registrador } from '../../src/ports/registrador.js';
+import type { EventoParaAuditar, RegistroDeAuditoria } from '../../src/ports/registro-de-auditoria.js';
 import type { Relogio } from '../../src/ports/relogio.js';
 
 // ─── Relógio ────────────────────────────────────────────────────────────────
@@ -248,5 +249,24 @@ export class RepositorioEmMemoria implements DocumentoRepositorio {
 
   async buscarPorChaveDeIdempotencia(chave: string): Promise<Recebimento | null> {
     return this.recebimentos.find((r) => r.chaveIdempotencia === chave) ?? null;
+  }
+}
+
+// ─── Auditoria ──────────────────────────────────────────────────────────────
+
+/**
+ * Guarda os eventos auditados para que os testes possam afirmar sobre eles —
+ * e para deixar visível a diferença em relação ao log: aqui dado pessoal é
+ * legítimo, lá não é.
+ */
+export class AuditoriaEmMemoria implements RegistroDeAuditoria {
+  readonly eventos: EventoParaAuditar[] = [];
+
+  async registrar(evento: EventoParaAuditar): Promise<void> {
+    this.eventos.push(evento);
+  }
+
+  acoes(): string[] {
+    return this.eventos.map((e) => e.acao);
   }
 }
