@@ -1,0 +1,405 @@
+// Modelo de dados — docs/07-modelo-de-dados.md
+//
+// Sete tabelas. A tentação seria fazer três (documento, resultado, log), e é
+// exatamente o que produz um sistema que ninguém consegue auditar depois. Cada
+// tabela extra responde a uma pergunta que alguém VAI fazer.
+//
+// ATENÇÃO: três índices deste modelo são PARCIAIS e o Prisma não os expressa.
+// Eles estão na migração como SQL cru, e são regra de negócio, não otimização:
+//   - unique (documento_id) where vigente         → uma extração vigente
+//   - unique (chave_idempotencia) where not null  → chave opcional
+//   - unique (documento_id) where item em aberto  → um item de conferência
+// Ver a migração inicial e docs/07 §7.5.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Prisma 7 removeu `url` daqui: a conexão vive em `prisma.config.ts`.
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────────────────────── enums ─────
+
+enum EstadoDocumento {
+  RECEBIDO
+  EM_PROCESSAMENTO
+  PROCESSADO
+  AGUARDANDO_CONFERENCIA
+  CONFERIDO
+  FALHA_PERMANENTE
+}
+
+enum TipoDocumento {
+  IDENTIDADE
+  COMPROVANTE_RESIDENCIA
+  CONTRACHEQUE
+  CARTEIRA_TRABALHO
+  LAUDO
+  PROCURACAO
+  CONTRATO
+  DESCONHECIDO
+}
+
+enum Canal {
+  whatsapp
+  email
+  presencial
+  api
+}
+
+enum DestinoRoteamento {
+  AUTOMATICO
+  CONFERENCIA
+}
+
+enum MotivoRoteamento {
+  TIPO_DESCONHECIDO
+  TIPO_NAO_PROCESSAVEL_POR_IA
+  CONFIANCA_CLASSIFICACAO_ABAIXO_DO_LIMIAR
+  CAMPO_OBRIGATORIO_AUSENTE
+  CONFIANCA_CAMPO_ABAIXO_DO_LIMIAR
+  FALHA_DE_PROCESSAMENTO
+}
+
+enum EstadoTarefa {
+  PENDENTE
+  EM_EXECUCAO
+  CONCLUIDA
+  FALHA
+}
+
+enum EtapaProcessamento {
+  CLASSIFICACAO
+  EXTRACAO
+}
+
+enum EstadoTentativa {
+  EM_ANDAMENTO
+  SUCESSO
+  ERRO
+}
+
+enum CategoriaErro {
+  TIMEOUT
+  LIMITE_TAXA
+  INDISPONIVEL
+  ERRO_FORNECEDOR
+  SCHEMA_INVALIDO
+  REQUISICAO_INVALIDA
+  RECUSA_DE_CONTEUDO
+}
+
+enum OrigemExtracao {
+  IA
+  HUMANA
+}
+
+enum EstadoItemConferencia {
+  PENDENTE
+  RESERVADO
+  CONCLUIDO
+  DESCARTADO
+}
+
+enum TipoAtor {
+  SISTEMA
+  USUARIO
+  API_KEY
+}
+
+// ──────────────────────────────────────────────────────────── documento ─────
+
+/// A identidade do documento no sistema: UM por conteúdo único, não um por
+/// envio. Essa distinção é a base da estratégia de duplicidade (ADR-007).
+model Documento {
+  id String @id
+
+  /// SHA-256 do binário. O índice único aqui NÃO é otimização: é o mecanismo
+  /// de deduplicação, e o único árbitro confiável contra corrida (RNF-42).
+  hashConteudo String @unique @map("hash_conteudo") @db.Char(64)
+
+  /// Só proveniência. Nunca influencia decisão e nunca vai para log — nomes de
+  /// arquivo costumam conter o nome da pessoa (F-10, RNF-24).
+  nomeOriginal String @map("nome_original")
+
+  mimeType     String @map("mime_type")
+  tamanhoBytes BigInt @map("tamanho_bytes")
+
+  /// Gerada (ULID + extensão). Nunca deriva do nome enviado (RNF-16).
+  chaveArmazenamento String @map("chave_armazenamento")
+
+  estado        EstadoDocumento
+  tipoDetectado TipoDocumento?  @map("tipo_detectado")
+
+  /// Float e não Decimal: confiança não é dinheiro, e a precisão de double
+  /// sobra para um número entre 0 e 1 com três casas.
+  confiancaClassificacao Float? @map("confianca_classificacao")
+
+  /// Denormalizada de propósito: é o que a listagem ordena e filtra, e
+  /// recalcular a partir do JSONB a cada consulta seria caro (docs/07 §7.1).
+  confiancaMinimaCampos Float? @map("confianca_minima_campos")
+
+  nomeProposto      String?            @map("nome_proposto")
+  destinoRoteamento DestinoRoteamento? @map("destino_roteamento")
+
+  /// POR QUE foi para conferência. Sem isto não dá para medir se o limiar está
+  /// calibrado — e a calibração de confiança de LLM só se descobre medindo.
+  motivoRoteamento MotivoRoteamento? @map("motivo_roteamento")
+
+  /// Reservado. Viabiliza fila por prioridade sem migração (docs/13).
+  prioridade Int @default(0) @db.SmallInt
+
+  /// Lock otimista (RNF-47).
+  versao Int @default(1)
+
+  criadoEm     DateTime @default(now()) @map("criado_em") @db.Timestamptz(6)
+  atualizadoEm DateTime @updatedAt @map("atualizado_em") @db.Timestamptz(6)
+
+  recebimentos     Recebimento[]
+  tarefas          Tarefa[]
+  tentativas       TentativaProcessamento[]
+  extracoes        Extracao[]
+  itensConferencia ItemConferencia[]
+
+  @@index([criadoEm(sort: Desc), id(sort: Desc)])
+  @@index([estado, criadoEm(sort: Desc)])
+  @@index([tipoDetectado, criadoEm(sort: Desc)])
+  @@map("documento")
+}
+
+// ─────────────────────────────────────────────────────────── recebimento ────
+
+/// Cada vez que alguém enviou o arquivo. É a tabela que responde "foi mandado
+/// três vezes, por dois canais diferentes" — informação que se perde
+/// completamente se a duplicata for apenas descartada (docs/09 §9.1).
+model Recebimento {
+  id          String    @id
+  documentoId String    @map("documento_id")
+  documento   Documento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+
+  canal              Canal
+  referenciaExterna  String? @map("referencia_externa")
+  /// Índice único PARCIAL (só quando não nulo) — criado na migração.
+  chaveIdempotencia  String? @map("chave_idempotencia")
+  nomeArquivoEnviado String  @map("nome_arquivo_enviado")
+
+  /// Se ESTE envio caiu na deduplicação. O primeiro é sempre false.
+  foiDuplicata Boolean @map("foi_duplicata")
+
+  recebidoPor String   @map("recebido_por")
+  recebidoEm  DateTime @map("recebido_em") @db.Timestamptz(6)
+
+  @@index([documentoId, recebidoEm])
+  @@map("recebimento")
+}
+
+// ───────────────────────────────────────────────────────────────── fila ─────
+
+/// A fila. Estado da EXECUÇÃO, separado do estado do NEGÓCIO.
+///
+/// Fundir esta tabela com `documento` é a simplificação óbvia e errada:
+/// tentativas, visibilidade e lease são mecânica de fila, e poluiriam a
+/// entidade de negócio — além de impedir que um documento tenha um
+/// reprocessamento em curso guardando seu estado anterior (docs/07 §7.3).
+model Tarefa {
+  id          String    @id
+  documentoId String    @map("documento_id")
+  documento   Documento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+
+  tipo   String       @default("PROCESSAR_DOCUMENTO")
+  estado EstadoTarefa
+
+  /// Incrementado no CLAIM, não na conclusão: assim um documento venenoso que
+  /// derruba o worker esgota as tentativas e para, em vez de matar workers
+  /// para sempre (docs/10 §10.1).
+  tentativas Int @default(0)
+
+  /// O backoff. Enquanto `visivel_em > now()`, ninguém reivindica.
+  visivelEm DateTime @map("visivel_em") @db.Timestamptz(6)
+
+  reservadaPor String?   @map("reservada_por")
+  /// O lease. Expirou, volta para a fila sozinha (RNF-51).
+  reservadaAte DateTime? @map("reservada_ate") @db.Timestamptz(6)
+
+  prioridade Int @default(0) @db.SmallInt
+
+  /// Atravessa a fronteira assíncrona. Sem isto, o log da API e o do worker
+  /// são dois universos (RNF-30).
+  correlationId String @map("correlation_id")
+
+  ultimoErroCategoria CategoriaErro? @map("ultimo_erro_categoria")
+
+  criadaEm     DateTime @default(now()) @map("criada_em") @db.Timestamptz(6)
+  atualizadaEm DateTime @updatedAt @map("atualizada_em") @db.Timestamptz(6)
+
+  tentativasProcessamento TentativaProcessamento[]
+
+  /// O índice do claim é PARCIAL (só PENDENTE) e está na migração: tarefas
+  /// concluídas dominam a tabela em poucos dias e não devem pesar no índice
+  /// que o worker usa a cada segundo.
+  @@index([documentoId])
+  @@index([estado, reservadaAte])
+  @@map("tarefa")
+}
+
+// ───────────────────────────────────────────── tentativa_processamento ─────
+
+/// Uma linha por CHAMADA ao fornecedor. É simultaneamente rastreabilidade,
+/// contabilidade de custo, métrica de latência e diagnóstico de falha.
+///
+/// A linha nasce ANTES da chamada e é fechada depois: se o processo morre no
+/// meio, existe evidência de que a chamada aconteceu e possivelmente foi
+/// cobrada. Gravar só no sucesso apagaria justamente os casos que importam.
+model TentativaProcessamento {
+  id          String    @id
+  documentoId String    @map("documento_id")
+  documento   Documento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+
+  tarefaId String? @map("tarefa_id")
+  tarefa   Tarefa? @relation(fields: [tarefaId], references: [id], onDelete: SetNull)
+
+  numero Int
+  etapa  EtapaProcessamento
+  estado EstadoTentativa
+
+  fornecedor       String
+  modeloSolicitado String  @map("modelo_solicitado")
+  /// O que o fornecedor DISSE ter usado. Nem sempre é o solicitado (RNF-65).
+  modeloReportado  String? @map("modelo_reportado")
+
+  promptId   String? @map("prompt_id")
+  /// Pega a edição feita sem subir o número da versão (RNF-69).
+  promptHash String? @map("prompt_hash") @db.Char(64)
+
+  schemaVersao Int? @map("schema_versao")
+
+  iniciadaEm  DateTime  @map("iniciada_em") @db.Timestamptz(6)
+  concluidaEm DateTime? @map("concluida_em") @db.Timestamptz(6)
+  duracaoMs   Int?      @map("duracao_ms")
+
+  tokensEntrada Int? @map("tokens_entrada")
+  tokensSaida   Int? @map("tokens_saida")
+
+  /// Inteiro em micro-unidades. Somar milhares de float de dinheiro acumula erro.
+  custoEstimadoMicros BigInt? @map("custo_estimado_micros")
+
+  erroCategoria CategoriaErro? @map("erro_categoria")
+  /// Mensagem do fornecedor, truncada e SEM conteúdo do documento.
+  erroDetalhe   String?        @map("erro_detalhe")
+
+  correlationId String @map("correlation_id")
+
+  extracoes Extracao[]
+
+  @@unique([documentoId, numero])
+  /// Acha tentativas presas — processo morto no meio, dinheiro possivelmente gasto.
+  @@index([estado, iniciadaEm])
+  /// Relatório de custo diário.
+  @@index([iniciadaEm(sort: Desc)])
+  /// Reprocessamento seletivo por versão de prompt (RNF-39, RNF-72).
+  @@index([promptId])
+  @@map("tentativa_processamento")
+}
+
+// ──────────────────────────────────────────────────────────── extracao ─────
+
+/// O resultado estruturado. IMUTÁVEL e versionada (ADR-008).
+///
+/// É o que torna respondível a pergunta que define o sucesso do produto:
+/// quantos documentos auto-aprovados um humano depois corrigiu? Com
+/// sobrescrita, essa informação nunca existiria.
+model Extracao {
+  id          String    @id
+  documentoId String    @map("documento_id")
+  documento   Documento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+
+  tentativaId String?                 @map("tentativa_id")
+  tentativa   TentativaProcessamento? @relation(fields: [tentativaId], references: [id], onDelete: SetNull)
+
+  versao Int
+  /// Exatamente uma por documento — garantido por índice único PARCIAL na
+  /// migração. Sem isso, um bug de concorrência produz duas "vigentes" e a
+  /// leitura passa a depender de sorte.
+  vigente Boolean
+
+  origem        OrigemExtracao
+  tipoDocumento TipoDocumento  @map("tipo_documento")
+
+  campos Json
+
+  /// Nulo quando a origem é humana: pessoa não tem confiança probabilística, e
+  /// preencher um número aqui seria mentira no dado.
+  confiancaPorCampo Json? @map("confianca_por_campo")
+
+  schemaVersao Int     @map("schema_versao")
+  criadaPor    String? @map("criada_por")
+
+  criadaEm DateTime @default(now()) @map("criada_em") @db.Timestamptz(6)
+
+  @@unique([documentoId, versao])
+  @@index([tipoDocumento, criadaEm(sort: Desc)])
+  @@map("extracao")
+}
+
+// ────────────────────────────────────────────────── item_conferencia ───────
+
+/// A fila de trabalho humano. A tabela existe no MVP — é para onde
+/// AGUARDANDO_CONFERENCIA aponta — mas os endpoints não (ADR-010, Q6).
+model ItemConferencia {
+  id          String    @id
+  documentoId String    @map("documento_id")
+  documento   Documento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+
+  motivo MotivoRoteamento
+  estado EstadoItemConferencia
+
+  reservadoPor String?   @map("reservado_por")
+  reservadoAte DateTime? @map("reservado_ate") @db.Timestamptz(6)
+
+  concluidoPor String?   @map("concluido_por")
+  concluidoEm  DateTime? @map("concluido_em") @db.Timestamptz(6)
+
+  /// A métrica do produto (Q2). Se não for gravada desde o começo, nunca se
+  /// saberá se os 4 minutos viraram 40 segundos ou 3 minutos.
+  tempoConferenciaMs Int? @map("tempo_conferencia_ms")
+
+  prioridade Int      @default(0) @db.SmallInt
+  criadoEm   DateTime @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  @@index([estado, reservadoAte, criadoEm])
+  @@map("item_conferencia")
+}
+
+// ─────────────────────────────────────────────────── evento_auditoria ──────
+
+/// Trilha append-only. NÃO é log de aplicação: log é operacional e descartável,
+/// isto é dado de negócio e permanente.
+///
+/// CUIDADO: `dados_antes`/`dados_depois` de uma correção humana contêm valores
+/// de campo, ou seja, dado pessoal. É intencional (é a finalidade da
+/// auditoria), mas coloca esta tabela no escopo de criptografia e retenção em
+/// produção — e ela nunca deve ser exportada para ferramenta de log.
+model EventoAuditoria {
+  id String @id
+
+  entidade   String
+  entidadeId String @map("entidade_id")
+  acao       String
+
+  ator     String
+  atorTipo TipoAtor @map("ator_tipo")
+
+  dadosAntes  Json?   @map("dados_antes")
+  dadosDepois Json?   @map("dados_depois")
+  motivo      String?
+
+  correlationId String @map("correlation_id")
+
+  ocorridoEm DateTime @default(now()) @map("ocorrido_em") @db.Timestamptz(6)
+
+  @@index([entidade, entidadeId, ocorridoEm(sort: Desc)])
+  @@index([ocorridoEm(sort: Desc)])
+  @@map("evento_auditoria")
+}
