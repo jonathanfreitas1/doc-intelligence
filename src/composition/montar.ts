@@ -7,17 +7,20 @@
  */
 
 import { ConsultarDocumento } from '../application/consultar-documento.js';
+import { ProcessarDocumento } from '../application/processar-documento.js';
 import { ReceberDocumento } from '../application/receber-documento.js';
 import { GeradorUlid } from '../infrastructure/gerador-ulid.js';
 import { ArmazenamentoEmDisco } from '../infrastructure/armazenamento/em-disco.js';
+import { CatalogoDePrompts } from '../infrastructure/extrator/catalogo-de-prompts.js';
+import { ExtratorMock } from '../infrastructure/extrator/mock.js';
 import { criarLoggerPino, RegistradorPino } from '../infrastructure/log/registrador-pino.js';
 import { criarClientePrisma } from '../infrastructure/postgres/cliente.js';
 import { PostgresDocumentoRepositorio } from '../infrastructure/postgres/documento-repositorio.js';
 import { PostgresFilaDeTrabalho } from '../infrastructure/postgres/fila-de-trabalho.js';
+import { PostgresProcessamentoRepositorio } from '../infrastructure/postgres/processamento-repositorio.js';
 import { RelogioDoSistema } from '../infrastructure/relogio-do-sistema.js';
 import type { FilaDeTrabalho } from '../ports/fila-de-trabalho.js';
 import type { Registrador } from '../ports/registrador.js';
-import { ExecutorProvisorio } from '../worker/executor-provisorio.js';
 import { LacoDoWorker } from '../worker/laco.js';
 import type { Configuracao } from './configuracao.js';
 
@@ -27,6 +30,7 @@ export interface Aplicacao {
   readonly receberDocumento: ReceberDocumento;
   readonly consultarDocumento: ConsultarDocumento;
   readonly fila: FilaDeTrabalho;
+  readonly extrator: ExtratorMock;
   /** Criado sob demanda: o processo da API não precisa de um laço rodando. */
   readonly criarLacoDoWorker: () => LacoDoWorker;
   readonly verificarDependencias: () => Promise<Record<string, 'ok' | 'falha'>>;
@@ -44,6 +48,15 @@ export function montarAplicacao(configuracao: Configuracao): Aplicacao {
   const relogio = new RelogioDoSistema();
   const ids = new GeradorUlid();
   const fila = new PostgresFilaDeTrabalho(prisma, { leaseMs: configuracao.leaseTarefaMs });
+  const processamento = new PostgresProcessamentoRepositorio(prisma);
+
+  // Carregado no BOOT: prompt faltando derruba o processo na inicializacao, e
+  // nao as 9h05 do pico (docs/08 section 8.7).
+  const catalogoDePrompts = CatalogoDePrompts.carregar();
+  const extrator = new ExtratorMock({
+    cenario: configuracao.cenarioDoMock,
+    catalogo: catalogoDePrompts,
+  });
 
   return {
     configuracao,
@@ -58,16 +71,25 @@ export function montarAplicacao(configuracao: Configuracao): Aplicacao {
       tamanhoMaximoBytes: configuracao.tamanhoMaximoBytes,
     }),
 
-    consultarDocumento: new ConsultarDocumento({ repositorio }),
+    consultarDocumento: new ConsultarDocumento({ repositorio, processamento }),
 
     fila,
+    extrator,
 
     criarLacoDoWorker: () =>
       new LacoDoWorker({
         fila,
-        // ETAPA 6: conclui sem processar, para provar a mecânica da fila
-        // isoladamente. A etapa 7 troca por ProcessarDocumento.
-        executor: new ExecutorProvisorio({ fila, registrador }),
+        executor: new ProcessarDocumento({
+          documentos: repositorio,
+          processamento,
+          armazenamento,
+          extrator,
+          fila,
+          relogio,
+          ids,
+          registrador,
+          opcoes: { timeoutDaChamadaMs: configuracao.timeoutDaChamadaMs },
+        }),
         registrador,
         relogio,
         opcoes: {

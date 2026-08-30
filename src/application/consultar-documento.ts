@@ -10,7 +10,9 @@
  */
 
 import type { Documento, Recebimento } from '../domain/documento.js';
+import type { Extracao } from '../domain/extracao.js';
 import type { DocumentoRepositorio } from '../ports/documento-repositorio.js';
+import type { ProcessamentoRepositorio } from '../ports/processamento-repositorio.js';
 
 export class DocumentoNaoEncontrado extends Error {
   readonly idProcurado: string;
@@ -25,20 +27,31 @@ export class DocumentoNaoEncontrado extends Error {
 export interface VisaoDoDocumento {
   readonly documento: Documento;
   readonly recebimentos: readonly Recebimento[];
+  /** Só a vigente. O histórico é auditoria e tem endpoint próprio (RF-E). */
+  readonly extracao: Extracao | null;
 }
 
 export class ConsultarDocumento {
   readonly #repositorio: DocumentoRepositorio;
+  readonly #processamento: ProcessamentoRepositorio;
 
-  constructor(deps: { repositorio: DocumentoRepositorio }) {
+  constructor(deps: {
+    repositorio: DocumentoRepositorio;
+    processamento: ProcessamentoRepositorio;
+  }) {
     this.#repositorio = deps.repositorio;
+    this.#processamento = deps.processamento;
   }
 
   async executar(id: string): Promise<VisaoDoDocumento> {
     const documento = await this.#repositorio.buscarPorId(id);
     if (documento === null) throw new DocumentoNaoEncontrado(id);
 
-    const recebimentos = await this.#repositorio.listarRecebimentos(id);
-    return { documento, recebimentos };
+    const [recebimentos, extracao] = await Promise.all([
+      this.#repositorio.listarRecebimentos(id),
+      this.#processamento.extracaoVigente(id),
+    ]);
+
+    return { documento, recebimentos, extracao };
   }
 }

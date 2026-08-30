@@ -8,6 +8,9 @@
 
 import { z } from 'zod';
 
+import { CENARIOS } from '../infrastructure/extrator/cenarios.js';
+import type { Cenario } from '../infrastructure/extrator/cenarios.js';
+
 const PAPEIS = ['servico', 'admin'] as const;
 export type Papel = (typeof PAPEIS)[number];
 
@@ -28,6 +31,12 @@ const esquema = z.object({
   DIRETORIO_DE_ARMAZENAMENTO: z.string().default('./storage'),
   TAMANHO_MAXIMO_BYTES: z.coerce.number().int().positive().default(26_214_400),
 
+  // Extrator (ADR-004). Só `mock` existe no MVP — o adaptador real depende da
+  // decisão registrada em ADR-015.
+  EXTRATOR: z.enum(['mock']).default('mock'),
+  CENARIO_DO_MOCK: z.enum(CENARIOS).default('sucesso-rapido'),
+  TIMEOUT_CHAMADA_MS: z.coerce.number().int().positive().default(45_000),
+
   // Fila e worker (docs/08 §8.3, docs/10 §10.1)
   WORKER_ID: z.string().default(''),
   LEASE_TAREFA_MS: z.coerce.number().int().positive().default(300_000),
@@ -45,6 +54,9 @@ export interface Configuracao {
   readonly consumidores: ReadonlyMap<string, Consumidor>;
   readonly diretorioDeArmazenamento: string;
   readonly tamanhoMaximoBytes: number;
+  readonly extrator: 'mock';
+  readonly cenarioDoMock: Cenario;
+  readonly timeoutDaChamadaMs: number;
   readonly workerId: string;
   readonly leaseTarefaMs: number;
   readonly workerLote: number;
@@ -114,6 +126,9 @@ export function carregarConfiguracao(ambiente: NodeJS.ProcessEnv = process.env):
     // Sem WORKER_ID definido, cada processo se identifica sozinho. O
     // identificador precisa ser único: é ele que decide quem tem direito de
     // concluir cada tarefa (docs/10 §10.4).
+    extrator: bruto.EXTRATOR,
+    cenarioDoMock: bruto.CENARIO_DO_MOCK,
+    timeoutDaChamadaMs: bruto.TIMEOUT_CHAMADA_MS,
     workerId: bruto.WORKER_ID !== '' ? bruto.WORKER_ID : `worker-${process.pid}`,
     leaseTarefaMs: bruto.LEASE_TAREFA_MS,
     workerLote: bruto.WORKER_LOTE,
