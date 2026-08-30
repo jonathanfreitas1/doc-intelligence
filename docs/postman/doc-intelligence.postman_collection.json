@@ -1,0 +1,685 @@
+{
+  "info": {
+    "_postman_id": "9f1c2a54-7e3b-4d21-9a10-3c6b8e5f7d42",
+    "name": "DOC Intelligence",
+    "description": "Coleção para exercitar a fatia vertical: receber → processar → gravar → consultar.\n\n## Antes de rodar\n\n1. Suba o Postgres e a API:\n   `docker compose up -d && npm run db:deploy && npm run dev:api`\n2. Suba o worker em outro terminal:\n   `npx tsx src/worker/principal.ts`\n3. Ajuste as variáveis `baseUrl` e `chave` se necessário.\n4. Nas requisições que enviam arquivo, **selecione o arquivo manualmente** no campo `arquivo` — o Postman não importa caminhos de arquivo por segurança. Há documentos fictícios em `~/documentos-de-teste`.\n\n## Rodando tudo de uma vez\n\nO Collection Runner executa as pastas na ordem. Os testes encadeiam sozinhos: o `id` do documento enviado é guardado em variável e usado nas requisições seguintes.\n\nO único passo que exige espera é o processamento — a pasta `3. Processamento` tem uma requisição que faz polling até o documento sair de `RECEBIDO`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000", "type": "string" },
+    { "key": "chave", "value": "troque-esta-chave-local", "type": "string" },
+    { "key": "documentoId", "value": "", "type": "string" },
+    { "key": "hashDoDocumento", "value": "", "type": "string" },
+    { "key": "cursor", "value": "", "type": "string" },
+    { "key": "tentativasDePolling", "value": "0", "type": "string" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{chave}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "1. Saúde",
+      "item": [
+        {
+          "name": "GET /health — o processo está vivo?",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/health", "host": ["{{baseUrl}}"], "path": ["health"] },
+            "description": "Aberta de propósito. Responde a pergunta do orquestrador: devo REINICIAR este processo?"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 sem credencial — a rota é aberta', () => pm.response.to.have.status(200));",
+                  "pm.test('devolve status ok', () => pm.expect(pm.response.json().status).to.eql('ok'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /health/pronto — as dependências respondem?",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/health/pronto", "host": ["{{baseUrl}}"], "path": ["health", "pronto"] },
+            "description": "Separada de /health porque responde a outra pergunta: devo MANDAR TRÁFEGO?\n\nUm processo vivo sem banco não deve receber tráfego, e também não deve ser reiniciado — reiniciar não conserta o banco.\n\nVai até o banco de verdade: um health check que só confirma que o objeto existe responderia 'pronto' com o Postgres fora do ar."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 quando tudo responde', () => pm.response.to.have.status(200));",
+                  "const c = pm.response.json();",
+                  "pm.test('verifica banco e armazenamento', () => {",
+                  "  pm.expect(c.dependencias.banco).to.eql('ok');",
+                  "  pm.expect(c.dependencias.armazenamento).to.eql('ok');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Autenticação",
+      "item": [
+        {
+          "name": "POST sem credencial → 401",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "canal", "value": "whatsapp", "type": "text" },
+                { "key": "arquivo", "type": "file", "src": [] }
+              ]
+            },
+            "url": { "raw": "{{baseUrl}}/v1/documentos", "host": ["{{baseUrl}}"], "path": ["v1", "documentos"] },
+            "description": "Selecione qualquer arquivo em `arquivo`. O que importa aqui é a ausência de credencial."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));",
+                  "pm.test('código de erro estável', () => pm.expect(pm.response.json().erro.codigo).to.eql('NAO_AUTENTICADO'));",
+                  "pm.test('erro traz correlationId para investigação', () => pm.expect(pm.response.json().erro.correlationId).to.be.a('string').and.not.empty);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST com credencial inválida → 401",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "chave-que-nao-existe", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [{ "key": "arquivo", "type": "file", "src": [] }]
+            },
+            "url": { "raw": "{{baseUrl}}/v1/documentos", "host": ["{{baseUrl}}"], "path": ["v1", "documentos"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));",
+                  "pm.test('não revela se a chave existe', () => pm.expect(pm.response.json().erro.mensagem).to.not.include('chave-que-nao-existe'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Receber e processar",
+      "item": [
+        {
+          "name": "POST /v1/documentos — primeiro envio",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "canal", "value": "whatsapp", "type": "text" },
+                { "key": "referenciaExterna", "value": "PROCESSO-FICTICIO-0001", "type": "text" },
+                { "key": "arquivo", "type": "file", "src": [] }
+              ]
+            },
+            "url": { "raw": "{{baseUrl}}/v1/documentos", "host": ["{{baseUrl}}"], "path": ["v1", "documentos"] },
+            "description": "Selecione `~/documentos-de-teste/IMG_20260830_091233.jpg` (ou qualquer JPEG/PNG/PDF).\n\nOs campos de texto vêm ANTES do arquivo de propósito: depois dele só seriam legíveis após consumir o fluxo, e o fluxo é lido em streaming justamente para não passar pela memória.\n\nResponde **202**, e não 200 ou 201: o recurso existe e está durável, mas o processamento ainda não terminou."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('202 Accepted — persistido, ainda não processado', () => pm.response.to.have.status(202));",
+                  "const corpo = pm.response.json();",
+                  "",
+                  "pm.test('nasce em RECEBIDO', () => pm.expect(corpo.estado).to.eql('RECEBIDO'));",
+                  "pm.test('não é duplicata', () => pm.expect(corpo.duplicado).to.be.false);",
+                  "pm.test('devolve o hash SHA-256 do conteúdo', () => pm.expect(corpo.hashConteudo).to.match(/^sha256:[0-9a-f]{64}$/));",
+                  "pm.test('cabeçalho Location aponta para a consulta', () => {",
+                  "  pm.expect(pm.response.headers.get('Location')).to.eql('/v1/documentos/' + corpo.id);",
+                  "});",
+                  "pm.test('correlationId volta no cabeçalho', () => pm.expect(pm.response.headers.get('x-correlation-id')).to.be.a('string'));",
+                  "",
+                  "pm.collectionVariables.set('documentoId', corpo.id);",
+                  "pm.collectionVariables.set('hashDoDocumento', corpo.hashConteudo);",
+                  "pm.collectionVariables.set('tentativasDePolling', '0');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /v1/documentos/:id — polling até processar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/documentos/{{documentoId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "documentos", "{{documentoId}}"]
+            },
+            "description": "É o endpoint de polling. Enquanto o documento está em RECEBIDO ou EM_PROCESSAMENTO, os campos de resultado vêm nulos — um documento que trouxesse tipo ou confiança nesse momento estaria mentindo sobre o próprio estado.\n\n**O worker precisa estar rodando.** Esta requisição se repete sozinha (até 15 vezes) até o documento sair de RECEBIDO."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const doc = pm.response.json();",
+                  "const tentativas = Number(pm.collectionVariables.get('tentativasDePolling') || 0);",
+                  "",
+                  "const terminou = ['PROCESSADO', 'AGUARDANDO_CONFERENCIA', 'FALHA_PERMANENTE'].includes(doc.estado);",
+                  "",
+                  "if (!terminou && tentativas < 15) {",
+                  "  pm.collectionVariables.set('tentativasDePolling', String(tentativas + 1));",
+                  "  console.log('estado ' + doc.estado + ' — repetindo (' + (tentativas + 1) + '/15)');",
+                  "  setTimeout(() => {}, 1500);",
+                  "  pm.execution.setNextRequest('GET /v1/documentos/:id — polling até processar');",
+                  "} else {",
+                  "  pm.test('o worker processou o documento', () => {",
+                  "    pm.expect(terminou, 'ainda em ' + doc.estado + ' — o worker está rodando?').to.be.true;",
+                  "  });",
+                  "",
+                  "  if (doc.estado === 'PROCESSADO') {",
+                  "    pm.test('classificou o tipo com confiança', () => {",
+                  "      pm.expect(doc.classificacao.tipo).to.be.a('string');",
+                  "      pm.expect(doc.classificacao.confianca).to.be.within(0, 1);",
+                  "    });",
+                  "    pm.test('propôs nome padronizado (data_TIPO_...)', () => {",
+                  "      pm.expect(doc.nomeProposto).to.match(/^\\d{4}-\\d{2}-\\d{2}_[A-Z-]+_/);",
+                  "    });",
+                  "    pm.test('cada campo extraído tem valor e confiança', () => {",
+                  "      const campos = Object.values(doc.extracao.campos);",
+                  "      pm.expect(campos.length).to.be.above(0);",
+                  "      campos.forEach((c) => pm.expect(c).to.have.all.keys('valor', 'confianca'));",
+                  "    });",
+                  "    pm.test('roteado automaticamente', () => pm.expect(doc.roteamento.destino).to.eql('AUTOMATICO'));",
+                  "  }",
+                  "",
+                  "  pm.test('não devolve o binário do documento', () => {",
+                  "    pm.expect(pm.response.text()).to.not.include('conteudo');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Deduplicação",
+      "item": [
+        {
+          "name": "POST o MESMO arquivo → 200 duplicado",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "canal", "value": "email", "type": "text" },
+                { "key": "arquivo", "type": "file", "src": [] }
+              ]
+            },
+            "url": { "raw": "{{baseUrl}}/v1/documentos", "host": ["{{baseUrl}}"], "path": ["v1", "documentos"] },
+            "description": "**Selecione exatamente o mesmo arquivo do envio anterior.**\n\nResponde 200 e não 409: reenviar é comportamento esperado — o cliente reenvia por insegurança, o atendimento reenvia por precaução. Devolver erro obrigaria todo cliente a tratar um caminho de exceção para um caso normal.\n\nNenhuma tarefa é enfileirada e nenhuma chamada ao fornecedor acontece. É aqui que a deduplicação vira dinheiro não gasto.\n\nNote que o canal é `email`: o reenvio por outro canal fica registrado, porque 'foi mandado duas vezes, por dois canais' é informação de negócio."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 — reenviar não é erro', () => pm.response.to.have.status(200));",
+                  "const corpo = pm.response.json();",
+                  "",
+                  "pm.test('marcado como duplicado', () => pm.expect(corpo.duplicado).to.be.true);",
+                  "pm.test('devolve o MESMO documento, não um novo', () => {",
+                  "  pm.expect(corpo.id).to.eql(pm.collectionVariables.get('documentoId'));",
+                  "});",
+                  "pm.test('o reenvio foi contado', () => pm.expect(corpo.totalDeRecebimentos).to.be.above(1));",
+                  "pm.test('sem cabeçalho Location — nada foi criado', () => {",
+                  "  pm.expect(pm.response.headers.get('Location')).to.not.exist;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /v1/documentos/:id — dois recebimentos, um documento",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/documentos/{{documentoId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "documentos", "{{documentoId}}"]
+            },
+            "description": "A proveniência de cada envio é preservada. Descartar o reenvio em silêncio apagaria o sinal — que pode indicar que o cliente não recebeu confirmação, ou que há um laço em alguma automação."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const doc = pm.response.json();",
+                  "pm.test('dois recebimentos registrados', () => pm.expect(doc.recebimentos.length).to.be.at.least(2));",
+                  "pm.test('o primeiro não é duplicata, o segundo é', () => {",
+                  "  pm.expect(doc.recebimentos[0].foiDuplicata).to.be.false;",
+                  "  pm.expect(doc.recebimentos[1].foiDuplicata).to.be.true;",
+                  "});",
+                  "pm.test('canais diferentes preservados', () => {",
+                  "  pm.expect(doc.recebimentos[1].canal).to.eql('email');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Recusas",
+      "item": [
+        {
+          "name": "Executável disfarçado de PDF → 415",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [{ "key": "arquivo", "type": "file", "src": [] }]
+            },
+            "url": { "raw": "{{baseUrl}}/v1/documentos", "host": ["{{baseUrl}}"], "path": ["v1", "documentos"] },
+            "description": "Selecione `~/documentos-de-teste/boleto.pdf`. Ele tem extensão `.pdf` e é enviado como `application/pdf`, mas os primeiros bytes são de um executável do Windows.\n\nO tipo é decidido pelos **magic bytes**, nunca pela extensão nem pelo Content-Type declarado — que são declarações do cliente, e o enunciado diz que a origem não valida nada.\n\nNada é persistido: nem blob, nem linha, nem tarefa."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('415 Unsupported Media Type', () => pm.response.to.have.status(415));",
+                  "const erro = pm.response.json().erro;",
+                  "pm.test('código estável', () => pm.expect(erro.codigo).to.eql('TIPO_ARQUIVO_NAO_SUPORTADO'));",
+                  "pm.test('informa o tipo REAL detectado', () => {",
+                  "  pm.expect(erro.detalhes.detectado).to.include('msdownload');",
+                  "});",
+                  "pm.test('não vaza stack trace nem detalhe de banco', () => {",
+                  "  pm.expect(pm.response.text()).to.not.match(/at .*\\.ts:|prisma|postgres/i);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Arquivo vazio → 400",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [{ "key": "arquivo", "type": "file", "src": [] }]
+            },
+            "url": { "raw": "{{baseUrl}}/v1/documentos", "host": ["{{baseUrl}}"], "path": ["v1", "documentos"] },
+            "description": "Selecione `~/documentos-de-teste/vazio.jpg`.\n\nVazio é verificado ANTES do tipo: zero byte não tem magic bytes para detectar, e dizer 'tipo não suportado' seria uma mensagem enganosa para quem enviou."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('diz que está vazio, não que o tipo é inválido', () => {",
+                  "  pm.expect(pm.response.json().erro.codigo).to.eql('ARQUIVO_VAZIO');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Canal inexistente → 400",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "canal", "value": "pombo-correio", "type": "text" },
+                { "key": "arquivo", "type": "file", "src": [] }
+              ]
+            },
+            "url": { "raw": "{{baseUrl}}/v1/documentos", "host": ["{{baseUrl}}"], "path": ["v1", "documentos"] },
+            "description": "Selecione qualquer arquivo válido. O canal é validado por enum na borda."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('lista os canais aceitos', () => {",
+                  "  pm.expect(pm.response.json().erro.mensagem).to.include('whatsapp');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Documento inexistente → 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/documentos/01ESTE-ID-NAO-EXISTE",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "documentos", "01ESTE-ID-NAO-EXISTE"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));",
+                  "pm.test('código estável', () => pm.expect(pm.response.json().erro.codigo).to.eql('DOCUMENTO_NAO_ENCONTRADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rota inexistente → 404 no mesmo formato",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/v1/rota-que-nao-existe", "host": ["{{baseUrl}}"], "path": ["v1", "rota-que-nao-existe"] },
+            "description": "Todo erro da API usa o mesmo formato, inclusive os que o framework geraria sozinho."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));",
+                  "pm.test('mesmo formato de erro', () => {",
+                  "  const e = pm.response.json().erro;",
+                  "  pm.expect(e).to.have.all.keys('codigo', 'mensagem', 'correlationId');",
+                  "  pm.expect(e.codigo).to.eql('ROTA_NAO_ENCONTRADA');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Listagem",
+      "item": [
+        {
+          "name": "GET /v1/documentos — primeira página",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/documentos?limite=2",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "documentos"],
+              "query": [{ "key": "limite", "value": "2" }]
+            },
+            "description": "Paginação por **cursor** (keyset), nunca por offset: este sistema insere o tempo todo, e com offset um documento novo entrando entre duas páginas empurra os demais — o cliente pula ou repete registros.\n\nA listagem é resumida de propósito: campos extraídos não vêm aqui, para que um GET de lista não vire exportação em massa de dado pessoal."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const pagina = pm.response.json();",
+                  "",
+                  "pm.test('não devolve campos extraídos na lista', () => {",
+                  "  pm.expect(pm.response.text()).to.not.include('\"campos\"');",
+                  "  pm.expect(pm.response.text()).to.not.include('nomeOriginal');",
+                  "});",
+                  "pm.test('não devolve total — contar tudo a cada página seria caro e estaria errado no instante seguinte', () => {",
+                  "  pm.expect(pagina).to.not.have.property('total');",
+                  "  pm.expect(pagina).to.have.property('temMais');",
+                  "});",
+                  "pm.test('ordenado do mais novo para o mais antigo', () => {",
+                  "  const datas = pagina.itens.map((i) => new Date(i.criadoEm).getTime());",
+                  "  pm.expect(datas).to.eql([...datas].sort((a, b) => b - a));",
+                  "});",
+                  "",
+                  "pm.collectionVariables.set('cursor', pagina.proximoCursor || '');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /v1/documentos — página seguinte (cursor)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/documentos?limite=2&cursor={{cursor}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "documentos"],
+              "query": [
+                { "key": "limite", "value": "2" },
+                { "key": "cursor", "value": "{{cursor}}" }
+              ]
+            },
+            "description": "O cursor é opaco: se o cliente pudesse construí-lo, a paginação por keyset viraria contrato público e não poderia mais ser trocada.\n\nSe a primeira página já esgotou os documentos, `cursor` estará vazio e esta requisição devolve a primeira página de novo — envie mais documentos para ver a paginação de verdade."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "if (!pm.collectionVariables.get('cursor')) {",
+                  "  console.log('sem cursor — só há uma página. Envie mais documentos para exercitar a paginação.');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /v1/documentos?estado=PROCESSADO — filtro",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/documentos?estado=PROCESSADO&estado=AGUARDANDO_CONFERENCIA",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "documentos"],
+              "query": [
+                { "key": "estado", "value": "PROCESSADO" },
+                { "key": "estado", "value": "AGUARDANDO_CONFERENCIA" }
+              ]
+            },
+            "description": "Filtros aceitam repetição (`?estado=A&estado=B`) e vírgula (`?estado=A,B`), que é como clientes de fato usam."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('só devolve os estados pedidos', () => {",
+                  "  pm.response.json().itens.forEach((i) => {",
+                  "    pm.expect(['PROCESSADO', 'AGUARDANDO_CONFERENCIA']).to.include(i.estado);",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cursor corrompido → 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/documentos?cursor=isto-nao-e-um-cursor",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "documentos"],
+              "query": [{ "key": "cursor", "value": "isto-nao-e-um-cursor" }]
+            },
+            "description": "Recusa em vez de listar do começo em silêncio — o que faria o cliente reprocessar tudo achando que continuou de onde parou."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('código estável', () => pm.expect(pm.response.json().erro.codigo).to.eql('CURSOR_INVALIDO'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7. Arquivo e reprocessamento",
+      "item": [
+        {
+          "name": "GET /v1/documentos/:id/arquivo — o binário original",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/documentos/{{documentoId}}/arquivo",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "documentos", "{{documentoId}}", "arquivo"]
+            },
+            "description": "É o único endpoint que expõe o documento inteiro. O `Content-Disposition` traz o nome padronizado proposto, e o `ETag` é o hash do conteúdo.\n\nEm produção este endpoint precisa de registro permanente de acesso — para dado sensível, saber quem acessou costuma importar mais que impedir o acesso. No MVP existe o evento de auditoria; o controle formal está registrado como lacuna."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('ETag é o hash do conteúdo', () => {",
+                  "  const esperado = '\"' + pm.collectionVariables.get('hashDoDocumento').replace('sha256:', '') + '\"';",
+                  "  pm.expect(pm.response.headers.get('ETag')).to.eql(esperado);",
+                  "});",
+                  "pm.test('vem como anexo, com nome sugerido', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /v1/documentos/:id/reprocessar",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"motivo\": \"prompt de comprovante atualizado para v2\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/documentos/{{documentoId}}/reprocessar",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "documentos", "{{documentoId}}", "reprocessar"]
+            },
+            "description": "É a exceção intencional à guarda de idempotência: aqui o objetivo é justamente pagar de novo por um resultado novo — depois de corrigir um prompt, trocar a versão do modelo, ou recuperar uma falha permanente.\n\nA extração anterior é preservada; a nova entra como versão e vira a vigente. É o que permite comparar depois o que a IA disse em cada versão do prompt.\n\nO `motivo` vai para a trilha de auditoria: reprocessamento sem motivo registrado vira um mistério em três meses."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('202 — tarefa nova enfileirada', () => pm.response.to.have.status(202));",
+                  "const corpo = pm.response.json();",
+                  "pm.test('devolve o id da tarefa criada', () => pm.expect(corpo.tarefaId).to.be.a('string').and.not.empty);",
+                  "pm.test('é o mesmo documento', () => pm.expect(corpo.id).to.eql(pm.collectionVariables.get('documentoId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reprocessar documento inexistente → 404",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": {
+              "raw": "{{baseUrl}}/v1/documentos/01NAO-EXISTE/reprocessar",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "documentos", "01NAO-EXISTE", "reprocessar"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('404', () => pm.response.to.have.status(404));"]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
