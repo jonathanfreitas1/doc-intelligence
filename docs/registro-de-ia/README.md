@@ -154,6 +154,26 @@ tipagem estática e lint não pegam semântica de biblioteca, e um teste que tra
 diz menos que um teste que falha** — por isso o caminho mais rápido foi trocar
 o teste por um script que imprime onde chegou.
 
+O terceiro episódio é o mais constrangedor, e por isso o mais útil. Ao gerar a
+coleção do Postman, o agente escreveu **credenciais literais em arquivos
+versionados**: a chave de API preenchida num campo `type: secret` do arquivo de
+ambiente, e um bearer token escrito na requisição que testa o `401`. Os valores
+eram inofensivos — um placeholder já público no `.env.example` e um token
+deliberadamente falso —, mas o formato é exatamente aquele em que credenciais
+reais vazam para repositórios, e o verificador de segredos do Postman alertou
+na importação. Num projeto que dedica um capítulo inteiro a não deixar dado onde
+não deveria, o deslize é irônico o bastante para merecer registro.
+
+O que agrava: **a primeira correção foi incompleta.** O agente tratou o sintoma
+visível — a variável do ambiente — e não varreu o resto da coleção. O alerta
+reapareceu na segunda importação, e só então ele foi procurar de verdade e
+achou o token restante. A correção definitiva trocou o valor por um
+identificador gerado em tempo de execução, e o teste que o acompanhava melhorou
+de tabela: em vez de comparar com uma constante escrita à mão, passou a ler o
+token efetivamente enviado e verificar que a resposta não o ecoa. Duas lições,
+e a segunda vale mais: **quem aponta o defeito raramente aponta a extensão
+dele**, e tratar o caso relatado sem varrer os semelhantes é meio conserto.
+
 ## 7. O que este registro não prova
 
 Honestidade sobre os limites do próprio registro:
