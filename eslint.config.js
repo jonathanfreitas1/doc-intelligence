@@ -12,8 +12,10 @@ import tseslint from 'typescript-eslint';
  *   infrastructure ──┘                            ▲
  *                                    (domain não importa de ninguém)
  *
- * `composicao/` é o composition root e é a única pasta que enxerga tudo — é o
- * lugar onde as portas encontram seus adaptadores.
+ * `composition/` é o composition root e é a única pasta que enxerga tudo — é o
+ * lugar onde as portas encontram seus adaptadores. Nome de camada é vocabulário
+ * arquitetural, por isso em inglês; o conteúdo dos arquivos é o vocabulário do
+ * escritório, por isso em português (AGENTS.md §5).
  */
 
 const CAMADAS = {
@@ -131,7 +133,7 @@ export default tseslint.config(
 
   // ─── scripts e composition root ────────────────────────────────────────────
   {
-    files: ['src/composicao/**/*.ts', 'scripts/**/*.ts'],
+    files: ['src/composition/**/*.ts', 'scripts/**/*.ts'],
     rules: {
       'no-restricted-imports': 'off',
       'no-console': 'off',
