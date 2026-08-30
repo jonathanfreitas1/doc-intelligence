@@ -1,0 +1,3 @@
+# A ponte WSL/Windows grava CRLF no working tree.
+# Normaliza tudo para LF dentro do repositório, sem alterar os arquivos em disco.
+* text=auto eol=lf

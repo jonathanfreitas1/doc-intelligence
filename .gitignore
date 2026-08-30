@@ -1,0 +1,27 @@
+# dependências
+node_modules/
+
+# build
+dist/
+build/
+
+# ambiente e segredos — nunca versionar (ver docs/12-seguranca-e-privacidade.md)
+.env
+.env.*
+!.env.example
+
+# testes
+coverage/
+
+# armazenamento local de blobs do adaptador de disco (ver ADR-011)
+storage/
+
+# logs
+*.log
+
+# sistema operacional e editores
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
