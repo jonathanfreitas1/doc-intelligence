@@ -108,7 +108,7 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "chave-que-nao-existe", "type": "string" }]
+              "bearer": [{ "key": "token", "value": "{{$guid}}", "type": "string" }]
             },
             "method": "POST",
             "header": [],
@@ -116,7 +116,8 @@
               "mode": "formdata",
               "formdata": [{ "key": "arquivo", "type": "file", "src": [] }]
             },
-            "url": { "raw": "{{baseUrl}}/v1/documentos", "host": ["{{baseUrl}}"], "path": ["v1", "documentos"] }
+            "url": { "raw": "{{baseUrl}}/v1/documentos", "host": ["{{baseUrl}}"], "path": ["v1", "documentos"] },
+            "description": "O token é um GUID gerado na hora (`{{$guid}}`), e não um valor escrito no arquivo.\n\nDuas razões: um identificador aleatório é garantidamente inválido, e assim a coleção não carrega nenhuma credencial literal — que é o que faz o verificador de segredos do Postman alertar, com razão, ao importar."
           },
           "event": [
             {
@@ -125,7 +126,11 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('401', () => pm.response.to.have.status(401));",
-                  "pm.test('não revela se a chave existe', () => pm.expect(pm.response.json().erro.mensagem).to.not.include('chave-que-nao-existe'));"
+                  "pm.test('a mensagem não ecoa a credencial enviada', () => {",
+                  "  const enviado = pm.request.headers.get('Authorization') || '';",
+                  "  const token = enviado.replace('Bearer ', '');",
+                  "  pm.expect(pm.response.json().erro.mensagem).to.not.include(token);",
+                  "});"
                 ]
               }
             }
