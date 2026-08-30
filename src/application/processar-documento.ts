@@ -147,13 +147,19 @@ export class ProcessarDocumento {
 
     // ─── Guarda de idempotência, ANTES da chamada cara (RF-M12) ─────────────
     const idExtracao = this.#d.extrator.identificar('EXTRACAO', tipo);
-    const jaFeito = await this.#d.processamento.jaProcessadoCom({
-      documentoId: documento.id,
-      promptId: idExtracao.promptId,
-      promptHash: idExtracao.promptHash,
-      modelo: idExtracao.modelo,
-      schemaVersao: idExtracao.schemaVersao,
-    });
+
+    // Reprocessamento explicito PULA a guarda: aqui o objetivo e justamente
+    // pagar de novo por um resultado novo (RNF-43). E a unica excecao, e ela e
+    // pedida por uma pessoa, nunca deduzida.
+    const jaFeito = tarefa.forcado
+      ? false
+      : await this.#d.processamento.jaProcessadoCom({
+          documentoId: documento.id,
+          promptId: idExtracao.promptId,
+          promptHash: idExtracao.promptHash,
+          modelo: idExtracao.modelo,
+          schemaVersao: idExtracao.schemaVersao,
+        });
 
     if (jaFeito) {
       // Reentrega por lease expirado. A tarefa conclui sem gastar de novo.

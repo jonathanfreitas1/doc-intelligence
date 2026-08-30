@@ -15,9 +15,12 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { montarAplicacao } from '../../src/composition/montar.js';
-import { CHAVE_SERVICO, configuracaoDeTeste } from '../configuracao-de-teste.js';
+import {
+  CHAVE_SERVICO,
+  configuracaoDeTeste,
+  criarServidorDeTeste,
+} from '../configuracao-de-teste.js';
 import { criarClientePrisma } from '../../src/infrastructure/postgres/cliente.js';
-import { criarServidor } from '../../src/interfaces/http/servidor.js';
 import {
   executavelFicticio,
   jpegFicticio,
@@ -58,6 +61,18 @@ interface RespostaDocumento {
   recebimentos: Array<{ canal: string; recebidoEm: string; foiDuplicata: boolean; referenciaExterna: string | null }>;
 }
 
+interface RespostaListagem {
+  itens: Array<{ id: string; estado: string; tipo: string | null; criadoEm: string }>;
+  proximoCursor: string | null;
+  temMais: boolean;
+}
+
+interface RespostaReprocessamento {
+  id: string;
+  estado: string;
+  tarefaId: string;
+}
+
 interface RespostaSaude {
   status: string;
   dependencias?: Record<string, string>;
@@ -78,14 +93,7 @@ beforeAll(async () => {
 
   const configuracao = configuracaoDeTeste({ diretorioDeArmazenamento: armazenamento });
 
-  const aplicacao = montarAplicacao(configuracao);
-  servidor = await criarServidor({
-    configuracao,
-    registrador: aplicacao.registrador,
-    receberDocumento: aplicacao.receberDocumento,
-    consultarDocumento: aplicacao.consultarDocumento,
-    verificarDependencias: aplicacao.verificarDependencias,
-  });
+  servidor = await criarServidorDeTeste(montarAplicacao(configuracao));
 
   await servidor.listen({ port: 0, host: '127.0.0.1' });
   const endereco = servidor.server.address();
@@ -321,5 +329,174 @@ describe('saúde (RF-M22)', () => {
     const corpo = await corpoDe<RespostaSaude>(await buscar('/health/pronto', null));
     expect(corpo.status).toBe('pronto');
     expect(corpo.dependencias).toEqual({ banco: 'ok', armazenamento: 'ok' });
+  });
+});
+
+describe('GET /v1/documentos — listagem (RF-M15, CA9)', () => {
+  it('lista os documentos recebidos, do mais novo para o mais antigo', async () => {
+    for (let i = 1; i <= 3; i += 1) await enviar(jpegFicticio(1_000 + i * 10));
+
+    const corpo = await corpoDe<RespostaListagem>(await buscar('/v1/documentos'));
+
+    expect(corpo.itens).toHaveLength(3);
+    expect(corpo.temMais).toBe(false);
+    expect(corpo.proximoCursor).toBeNull();
+
+    const datas = corpo.itens.map((i) => new Date(i.criadoEm).getTime());
+    expect(datas).toEqual([...datas].sort((a, b) => b - a));
+  });
+
+  it('não devolve campos extraídos na listagem', async () => {
+    // Um GET de lista não pode virar exportação em massa de dado pessoal.
+    await enviar(jpegFicticio(2_000));
+    const texto = await (await buscar('/v1/documentos')).text();
+
+    expect(texto).not.toContain('campos');
+    expect(texto).not.toContain('nomeOriginal');
+  });
+
+  it('pagina sem pular nem repetir, mesmo com documentos entrando no meio', async () => {
+    // O motivo de existir keyset em vez de offset: este sistema insere o tempo
+    // todo, e com offset um documento novo empurra os demais entre as páginas.
+    for (let i = 1; i <= 6; i += 1) await enviar(jpegFicticio(3_000 + i * 7));
+
+    const vistos: string[] = [];
+    let cursor: string | null = null;
+    let paginas = 0;
+
+    do {
+      const url: string = `/v1/documentos?limite=2${
+        cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`
+      }`;
+      const pagina: RespostaListagem = await corpoDe<RespostaListagem>(await buscar(url));
+      vistos.push(...pagina.itens.map((i) => i.id));
+      cursor = pagina.proximoCursor;
+      paginas += 1;
+
+      // Um documento novo a cada página, para provar que a chave é estável.
+      if (cursor !== null) await enviar(jpegFicticio(9_000 + paginas * 13));
+    } while (cursor !== null && paginas < 10);
+
+    expect(vistos).toHaveLength(6);
+    expect(new Set(vistos).size).toBe(6);
+  });
+
+  it('filtra por estado', async () => {
+    await enviar(jpegFicticio(2_500));
+
+    const recebidos = await corpoDe<RespostaListagem>(
+      await buscar('/v1/documentos?estado=RECEBIDO'),
+    );
+    const processados = await corpoDe<RespostaListagem>(
+      await buscar('/v1/documentos?estado=PROCESSADO'),
+    );
+
+    expect(recebidos.itens).toHaveLength(1);
+    expect(processados.itens).toHaveLength(0);
+  });
+
+  it('aceita filtros repetidos e separados por vírgula', async () => {
+    await enviar(jpegFicticio(2_600));
+
+    const comRepeticao = await corpoDe<RespostaListagem>(
+      await buscar('/v1/documentos?estado=RECEBIDO&estado=PROCESSADO'),
+    );
+    const comVirgula = await corpoDe<RespostaListagem>(
+      await buscar('/v1/documentos?estado=RECEBIDO,PROCESSADO'),
+    );
+
+    expect(comRepeticao.itens).toHaveLength(1);
+    expect(comVirgula.itens).toHaveLength(1);
+  });
+
+  it('recusa cursor corrompido em vez de listar do começo', async () => {
+    // Listar do começo em silêncio faria o cliente reprocessar tudo achando
+    // que continuou de onde parou.
+    const resposta = await buscar('/v1/documentos?cursor=lixo!!!');
+    expect(resposta.status).toBe(400);
+    expect((await corpoDe<RespostaErro>(resposta)).erro.codigo).toBe('CURSOR_INVALIDO');
+  });
+
+  it('recusa estado inexistente', async () => {
+    const resposta = await buscar('/v1/documentos?estado=INVENTADO');
+    expect(resposta.status).toBe(400);
+  });
+});
+
+describe('GET /v1/documentos/:id/arquivo (RF-M16)', () => {
+  it('devolve o binário original com o tipo e o ETag do conteúdo', async () => {
+    const conteudo = jpegFicticio(4_000);
+    const criado = await corpoDe<RespostaRecebimento>(await enviar(conteudo));
+
+    const resposta = await buscar(`/v1/documentos/${criado.id}/arquivo`);
+
+    expect(resposta.status).toBe(200);
+    expect(resposta.headers.get('content-type')).toBe('image/jpeg');
+    expect(resposta.headers.get('etag')).toBe(`"${criado.hashConteudo.replace('sha256:', '')}"`);
+    expect(resposta.headers.get('content-disposition')).toContain('attachment');
+
+    const baixado = Buffer.from(await resposta.arrayBuffer());
+    expect(baixado.equals(conteudo)).toBe(true);
+  });
+
+  it('exige credencial: é o único endpoint que expõe o documento inteiro', async () => {
+    const criado = await corpoDe<RespostaRecebimento>(await enviar(jpegFicticio(2_000)));
+    expect((await buscar(`/v1/documentos/${criado.id}/arquivo`, null)).status).toBe(401);
+  });
+
+  it('404 para documento inexistente', async () => {
+    expect((await buscar('/v1/documentos/nao-existe/arquivo')).status).toBe(404);
+  });
+});
+
+describe('POST /v1/documentos/:id/reprocessar (RF-M13, CA13)', () => {
+  it('enfileira uma tarefa nova para um documento já recebido', async () => {
+    const criado = await corpoDe<RespostaRecebimento>(await enviar(jpegFicticio(5_000)));
+    expect(await prisma.tarefa.count()).toBe(1);
+
+    const resposta = await fetch(`${base}/v1/documentos/${criado.id}/reprocessar`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${CHAVE_SERVICO}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ motivo: 'prompt de comprovante atualizado para v2' }),
+    });
+
+    expect(resposta.status).toBe(202);
+    const corpo = await corpoDe<RespostaReprocessamento>(resposta);
+    expect(corpo.id).toBe(criado.id);
+    expect(corpo.tarefaId).toBeTruthy();
+
+    // Duas tarefas: a original e a de reprocessamento, marcada como forçada.
+    expect(await prisma.tarefa.count()).toBe(2);
+    const forcada = await prisma.tarefa.findFirstOrThrow({
+      where: { tipo: 'REPROCESSAR_DOCUMENTO' },
+    });
+    expect(forcada.estado).toBe('PENDENTE');
+  });
+
+  it('404 para documento inexistente', async () => {
+    const resposta = await fetch(`${base}/v1/documentos/nao-existe/reprocessar`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${CHAVE_SERVICO}`, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    expect(resposta.status).toBe(404);
+  });
+
+  it('409 para documento já conferido por uma pessoa', async () => {
+    // CONFERIDO é terminal: automação não desfaz trabalho humano.
+    const criado = await corpoDe<RespostaRecebimento>(await enviar(jpegFicticio(6_000)));
+    await prisma.documento.update({
+      where: { id: criado.id },
+      data: { estado: 'CONFERIDO', tipoDetectado: 'CONTRATO', destinoRoteamento: 'CONFERENCIA' },
+    });
+
+    const resposta = await fetch(`${base}/v1/documentos/${criado.id}/reprocessar`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${CHAVE_SERVICO}`, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+
+    expect(resposta.status).toBe(409);
+    expect((await corpoDe<RespostaErro>(resposta)).erro.codigo).toBe('ESTADO_INVALIDO');
   });
 });

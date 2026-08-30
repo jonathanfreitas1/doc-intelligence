@@ -17,6 +17,8 @@ import type {
 } from '../../src/ports/armazenamento-de-arquivos.js';
 import type {
   DocumentoRepositorio,
+  FiltroDeListagem,
+  PaginaDeDocumentos,
   EntradaDoRegistro,
   ResultadoDoRegistro,
 } from '../../src/ports/documento-repositorio.js';
@@ -180,6 +182,8 @@ export class RepositorioEmMemoria implements DocumentoRepositorio {
   readonly documentos = new Map<string, Documento>();
   readonly recebimentos: Recebimento[] = [];
   readonly tarefasEnfileiradas: string[] = [];
+  /** Ultimo filtro recebido, para o teste afirmar sobre limites e repasses. */
+  ultimoFiltro: FiltroDeListagem | null = null;
 
   async registrarRecebimento(entrada: EntradaDoRegistro): Promise<ResultadoDoRegistro> {
     const existente = [...this.documentos.values()].find(
@@ -205,6 +209,29 @@ export class RepositorioEmMemoria implements DocumentoRepositorio {
     return existente === undefined
       ? { situacao: 'CRIADO', documento: alvo, totalDeRecebimentos: 1 }
       : { situacao: 'DUPLICATA', documento: alvo, totalDeRecebimentos: total };
+  }
+
+  async listar(filtro: FiltroDeListagem): Promise<PaginaDeDocumentos> {
+    this.ultimoFiltro = filtro;
+    let itens = [...this.documentos.values()];
+
+    if (filtro.estados.length > 0) itens = itens.filter((d) => filtro.estados.includes(d.estado));
+    if (filtro.tipos.length > 0) {
+      itens = itens.filter((d) => d.tipoDetectado !== null && filtro.tipos.includes(d.tipoDetectado));
+    }
+
+    itens.sort((a, b) => b.criadoEm.getTime() - a.criadoEm.getTime() || b.id.localeCompare(a.id));
+
+    if (filtro.apos !== null) {
+      const apos = filtro.apos;
+      itens = itens.filter(
+        (d) =>
+          d.criadoEm.getTime() < apos.criadoEm.getTime() ||
+          (d.criadoEm.getTime() === apos.criadoEm.getTime() && d.id < apos.id),
+      );
+    }
+
+    return { itens: itens.slice(0, filtro.limite), temMais: itens.length > filtro.limite };
   }
 
   async buscarPorId(id: string): Promise<Documento | null> {
