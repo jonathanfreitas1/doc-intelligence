@@ -25,6 +25,8 @@ export interface OpcoesDoLaco {
   /** Espera quando a fila está vazia. Imediato enquanto houver trabalho. */
   readonly intervaloOciosoMs: number;
   readonly intervaloDeRecuperacaoMs: number;
+  /** De quanto em quanto tempo emitir a profundidade da fila. */
+  readonly intervaloDeMedicaoMs: number;
 }
 
 export class LacoDoWorker {
@@ -37,6 +39,7 @@ export class LacoDoWorker {
   #rodando = false;
   #parando: (() => void) | null = null;
   #ultimaRecuperacao = 0;
+  #ultimaMedicao = 0;
 
   constructor(deps: {
     fila: FilaDeTrabalho;
@@ -60,6 +63,7 @@ export class LacoDoWorker {
     while (this.#rodando) {
       try {
         await this.#recuperarOrfasSeForHora();
+        await this.#medirSeForHora();
 
         const tarefas = await this.#fila.reivindicar(identificador, this.#opcoes.tamanhoDoLote);
 
@@ -126,6 +130,30 @@ export class LacoDoWorker {
         quantidade: recuperadas,
       });
     }
+  }
+
+  /**
+   * Emite a profundidade da fila periodicamente.
+   *
+   * É o que transforma "está lento" em número (docs/11 §11.3): profundidade
+   * crescendo significa que a vazão não acompanha a chegada, e é o alarme mais
+   * útil deste sistema. Sem isso, o pico de 9h às 11h só apareceria como
+   * reclamação.
+   */
+  async #medirSeForHora(): Promise<void> {
+    const agora = this.#relogio.agora();
+    if (agora.getTime() - this.#ultimaMedicao < this.#opcoes.intervaloDeMedicaoMs) return;
+
+    this.#ultimaMedicao = agora.getTime();
+    const medida = await this.#fila.medir();
+
+    this.#registrador.registrar('info', 'fila.profundidade', {
+      worker: this.#opcoes.identificador,
+      pendentes: medida.pendentes,
+      emExecucao: medida.emExecucao,
+      idadeMaisAntigaSegundos:
+        medida.idadeMaisAntigaMs === null ? null : Math.round(medida.idadeMaisAntigaMs / 1000),
+    });
   }
 
   /** Espera cancelável: `parar()` interrompe em vez de aguardar o intervalo inteiro. */

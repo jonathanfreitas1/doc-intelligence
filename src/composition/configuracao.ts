@@ -43,6 +43,7 @@ const esquema = z.object({
   WORKER_LOTE: z.coerce.number().int().positive().max(50).default(1),
   WORKER_INTERVALO_OCIOSO_MS: z.coerce.number().int().positive().default(1_000),
   WORKER_RECUPERACAO_MS: z.coerce.number().int().positive().default(30_000),
+  WORKER_MEDICAO_MS: z.coerce.number().int().positive().default(30_000),
 });
 
 export interface Configuracao {
@@ -62,6 +63,7 @@ export interface Configuracao {
   readonly workerLote: number;
   readonly workerIntervaloOciosoMs: number;
   readonly workerRecuperacaoMs: number;
+  readonly workerMedicaoMs: number;
 }
 
 /**
@@ -134,5 +136,6 @@ export function carregarConfiguracao(ambiente: NodeJS.ProcessEnv = process.env):
     workerLote: bruto.WORKER_LOTE,
     workerIntervaloOciosoMs: bruto.WORKER_INTERVALO_OCIOSO_MS,
     workerRecuperacaoMs: bruto.WORKER_RECUPERACAO_MS,
+    workerMedicaoMs: bruto.WORKER_MEDICAO_MS,
   };
 }

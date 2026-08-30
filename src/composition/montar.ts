@@ -21,6 +21,7 @@ import { criarClientePrisma } from '../infrastructure/postgres/cliente.js';
 import { PostgresDocumentoRepositorio } from '../infrastructure/postgres/documento-repositorio.js';
 import { PostgresFilaDeTrabalho } from '../infrastructure/postgres/fila-de-trabalho.js';
 import { PostgresProcessamentoRepositorio } from '../infrastructure/postgres/processamento-repositorio.js';
+import { PostgresRegistroDeAuditoria } from '../infrastructure/postgres/registro-de-auditoria.js';
 import { RelogioDoSistema } from '../infrastructure/relogio-do-sistema.js';
 import type { FilaDeTrabalho } from '../ports/fila-de-trabalho.js';
 import type { Registrador } from '../ports/registrador.js';
@@ -55,6 +56,7 @@ export function montarAplicacao(configuracao: Configuracao): Aplicacao {
   const ids = new GeradorUlid();
   const fila = new PostgresFilaDeTrabalho(prisma, { leaseMs: configuracao.leaseTarefaMs });
   const processamento = new PostgresProcessamentoRepositorio(prisma);
+  const auditoria = new PostgresRegistroDeAuditoria(prisma, registrador);
 
   // Carregado no BOOT: prompt faltando derruba o processo na inicializacao, e
   // nao as 9h05 do pico (docs/08 section 8.7).
@@ -74,6 +76,7 @@ export function montarAplicacao(configuracao: Configuracao): Aplicacao {
       relogio,
       ids,
       registrador,
+      auditoria,
       tamanhoMaximoBytes: configuracao.tamanhoMaximoBytes,
     }),
 
@@ -81,7 +84,14 @@ export function montarAplicacao(configuracao: Configuracao): Aplicacao {
 
     listarDocumentos: new ListarDocumentos({ repositorio }),
 
-    obterArquivo: new ObterArquivo({ repositorio, armazenamento, registrador }),
+    obterArquivo: new ObterArquivo({
+      repositorio,
+      armazenamento,
+      registrador,
+      auditoria,
+      ids,
+      relogio,
+    }),
 
     reprocessarDocumento: new ReprocessarDocumento({
       repositorio,
@@ -89,6 +99,7 @@ export function montarAplicacao(configuracao: Configuracao): Aplicacao {
       relogio,
       ids,
       registrador,
+      auditoria,
     }),
 
     fila,
@@ -106,6 +117,7 @@ export function montarAplicacao(configuracao: Configuracao): Aplicacao {
           relogio,
           ids,
           registrador,
+          auditoria,
           opcoes: { timeoutDaChamadaMs: configuracao.timeoutDaChamadaMs },
         }),
         registrador,
@@ -115,6 +127,7 @@ export function montarAplicacao(configuracao: Configuracao): Aplicacao {
           tamanhoDoLote: configuracao.workerLote,
           intervaloOciosoMs: configuracao.workerIntervaloOciosoMs,
           intervaloDeRecuperacaoMs: configuracao.workerRecuperacaoMs,
+          intervaloDeMedicaoMs: configuracao.workerMedicaoMs,
         },
       }),
 
