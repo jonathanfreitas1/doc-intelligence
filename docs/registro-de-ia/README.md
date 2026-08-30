@@ -139,6 +139,21 @@ saído na sequência, teria publicado dados de outro cliente. A verificação
 aconteceu a tempo, mas na ordem errada: verificar deveria ter vindo antes de
 copiar, não depois.
 
+Na implementação apareceu um erro de natureza diferente, e mais interessante: o
+agente escreveu `await resposta.header(...)` num hook do Fastify. O código
+passou no *lint*, passou no *typecheck* e parecia correto — mas `FastifyReply` é
+*thenable* (implementa `.then()` para permitir `await reply.send()`), e
+`header()` devolve o próprio reply. O `await` passava então a esperar a
+**resposta ser enviada**, dentro do hook que roda **antes** do envio: um
+travamento permanente em toda requisição. O sintoma foi ruim: a suíte de testes
+ficou pendurada sem imprimir nada, e o primeiro palpite — errado — foi
+"problema na importação". O que resolveu foi abandonar o palpite e escrever um
+script de diagnóstico com um passo por linha, que mostrou o servidor subindo,
+escutando e nunca respondendo. **A lição é sobre método, não sobre Fastify:
+tipagem estática e lint não pegam semântica de biblioteca, e um teste que trava
+diz menos que um teste que falha** — por isso o caminho mais rápido foi trocar
+o teste por um script que imprime onde chegou.
+
 ## 7. O que este registro não prova
 
 Honestidade sobre os limites do próprio registro:
