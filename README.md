@@ -58,6 +58,9 @@ Ordem sugerida para quem está avaliando:
 | 14 | [ADRs](docs/adr/README.md) | 16 decisões, com alternativas e trade-offs. |
 | 15 | [Fatia vertical](docs/15-fatia-vertical.md) | Exatamente o que será implementado e os critérios de aceite. |
 | 16 | [Plano de implementação](docs/16-plano-de-implementacao.md) | Etapas pequenas e verificáveis. |
+| — | [**Registro do uso de IA**](docs/registro-de-ia/README.md) | Prompts na íntegra e em ordem, instrução do agente, e o relato de onde o agente errou. |
+
+As instruções que dirigem o agente estão em [`AGENTS.md`](AGENTS.md), na raiz.
 
 ---
 
