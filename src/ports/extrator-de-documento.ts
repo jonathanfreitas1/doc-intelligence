@@ -27,11 +27,34 @@ import type { Readable } from 'node:stream';
 import type { TipoConhecido, TipoDocumento } from '../domain/tipo-documento.js';
 
 export interface ArquivoParaAnalise {
-  readonly conteudo: () => Readable;
+  /**
+   * Abre o conteúdo sob demanda, e pode ser chamado mais de uma vez — um fluxo
+   * só se consome uma vez, e um adaptador que precise reler (converter PDF
+   * página a página, por exemplo) ficaria sem saída.
+   */
+  readonly abrirConteudo: () => Promise<Readable>;
   readonly mimeType: string;
   readonly tamanhoBytes: number;
   /** Permite ao adaptador ser determinístico por entrada, o que os testes exigem. */
   readonly hashConteudo: string;
+}
+
+/**
+ * A identidade do prompt e do modelo que SERÃO usados, conhecida antes da
+ * chamada.
+ *
+ * Não contradiz o ADR-004: a porta continua sem receber o texto do prompt como
+ * parâmetro — quem escolhe a redação é o adaptador. O que se expõe aqui é
+ * apenas a procedência, e ela precisa ser conhecida ANTES porque a tentativa é
+ * gravada antes da chamada (RNF-36) e porque a guarda de idempotência compara
+ * exatamente esta combinação (RF-M12).
+ */
+export interface IdentificacaoDaChamada {
+  readonly fornecedor: string;
+  readonly modelo: string;
+  readonly promptId: string;
+  readonly promptHash: string;
+  readonly schemaVersao: number;
 }
 
 export interface ContextoDeExecucao {
@@ -69,6 +92,10 @@ export interface ResultadoExtracao {
 }
 
 export interface ExtratorDeDocumento {
+  /** O que será usado, sem ainda usar. Não consome cota nem custa nada. */
+  identificar(etapa: 'CLASSIFICACAO'): IdentificacaoDaChamada;
+  identificar(etapa: 'EXTRACAO', tipo: TipoConhecido): IdentificacaoDaChamada;
+
   classificar(
     arquivo: ArquivoParaAnalise,
     contexto: ContextoDeExecucao,
