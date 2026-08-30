@@ -27,6 +27,13 @@ const esquema = z.object({
   CHAVES_DE_API: z.string().min(1, 'CHAVES_DE_API é obrigatória'),
   DIRETORIO_DE_ARMAZENAMENTO: z.string().default('./storage'),
   TAMANHO_MAXIMO_BYTES: z.coerce.number().int().positive().default(26_214_400),
+
+  // Fila e worker (docs/08 §8.3, docs/10 §10.1)
+  WORKER_ID: z.string().default(''),
+  LEASE_TAREFA_MS: z.coerce.number().int().positive().default(300_000),
+  WORKER_LOTE: z.coerce.number().int().positive().max(50).default(1),
+  WORKER_INTERVALO_OCIOSO_MS: z.coerce.number().int().positive().default(1_000),
+  WORKER_RECUPERACAO_MS: z.coerce.number().int().positive().default(30_000),
 });
 
 export interface Configuracao {
@@ -38,6 +45,11 @@ export interface Configuracao {
   readonly consumidores: ReadonlyMap<string, Consumidor>;
   readonly diretorioDeArmazenamento: string;
   readonly tamanhoMaximoBytes: number;
+  readonly workerId: string;
+  readonly leaseTarefaMs: number;
+  readonly workerLote: number;
+  readonly workerIntervaloOciosoMs: number;
+  readonly workerRecuperacaoMs: number;
 }
 
 /**
@@ -99,5 +111,13 @@ export function carregarConfiguracao(ambiente: NodeJS.ProcessEnv = process.env):
     consumidores: interpretarChaves(bruto.CHAVES_DE_API),
     diretorioDeArmazenamento: bruto.DIRETORIO_DE_ARMAZENAMENTO,
     tamanhoMaximoBytes: bruto.TAMANHO_MAXIMO_BYTES,
+    // Sem WORKER_ID definido, cada processo se identifica sozinho. O
+    // identificador precisa ser único: é ele que decide quem tem direito de
+    // concluir cada tarefa (docs/10 §10.4).
+    workerId: bruto.WORKER_ID !== '' ? bruto.WORKER_ID : `worker-${process.pid}`,
+    leaseTarefaMs: bruto.LEASE_TAREFA_MS,
+    workerLote: bruto.WORKER_LOTE,
+    workerIntervaloOciosoMs: bruto.WORKER_INTERVALO_OCIOSO_MS,
+    workerRecuperacaoMs: bruto.WORKER_RECUPERACAO_MS,
   };
 }
