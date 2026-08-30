@@ -99,6 +99,56 @@ especificação já aceitava.
 **Encaminhamento:** aceito. Se a especificação for revisada, `§5.2` passa a
 listar sete portas.
 
+---
+
+### D-005 · Prisma 7 exige `prisma.config.ts` e adaptador de driver — 2026-08-30
+
+**Especificação dizia:** [ADR-013](adr/ADR-013-stack.md) escolhe Prisma sem
+fixar versão, e descreve o uso convencional — conexão declarada no
+`schema.prisma` via `env("DATABASE_URL")`.
+
+**O que foi implementado:** o Prisma 7 removeu `url` do bloco `datasource`. A
+conexão passou para um `prisma.config.ts` na raiz, e o cliente em tempo de
+execução recebe um adaptador de driver (`@prisma/adapter-pg` + `pg`), em vez de
+abrir a conexão sozinho.
+
+**Por quê:** não foi escolha — é o contrato da versão major instalada. Fixar
+Prisma 6 para casar com o texto seria trocar uma dependência atual por uma
+antiga apenas para evitar reescrever um parágrafo.
+
+**Efeito:** duas dependências novas (`@prisma/adapter-pg`, `pg`) e um arquivo
+de configuração. Nenhum requisito muda. A observação do ADR-013 sobre o Prisma
+não expressar `FOR UPDATE SKIP LOCKED` continua valendo, e agora vale também
+para `ON CONFLICT DO NOTHING` — ambos ficam em SQL cru, isolados no adaptador.
+
+**Efeito colateral registrado:** o Prisma 7 também não carrega `.env`
+automaticamente. Resolvido com `process.loadEnvFile`, nativo do Node, sem
+acrescentar dependência.
+
+**Encaminhamento:** aceito. O ADR-013 permanece válido na decisão (Prisma pelas
+migrações maduras); apenas o detalhe de configuração mudou.
+
+---
+
+### D-006 · Suítes de teste separadas por necessidade de infraestrutura — 2026-08-30
+
+**Especificação dizia:** [`15-fatia-vertical.md`](15-fatia-vertical.md) §15.8
+lista as categorias de teste, e a AGENTS.md §6 afirma que "a suíte roda sem
+rede e sem credencial".
+
+**O que foi implementado:** duas suítes com configurações separadas —
+`npm test` (unitários, sem banco) e `npm run test:integracao` (PostgreSQL
+real). `npm run verificar` roda as duas.
+
+**Por quê:** as duas afirmações acima só podem ser verdadeiras ao mesmo tempo
+se as suítes forem distintas. Misturá-las tornaria `npm test` dependente de
+Docker, e um teste que precisa de banco escondido no meio dos que não precisam
+faz com que ninguém saiba o que está exercitando ao rodar a suíte.
+
+**Efeito:** nenhum requisito muda; um script a mais. O CI roda ambas.
+
+**Encaminhamento:** aceito.
+
 ## Modelo de entrada
 
 ```
