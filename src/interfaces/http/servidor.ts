@@ -4,6 +4,9 @@ import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 
 import type { ConsultarDocumento } from '../../application/consultar-documento.js';
+import type { ListarDocumentos } from '../../application/listar-documentos.js';
+import type { ObterArquivo } from '../../application/obter-arquivo.js';
+import type { ReprocessarDocumento } from '../../application/reprocessar-documento.js';
 import type { ReceberDocumento } from '../../application/receber-documento.js';
 import type { Configuracao } from '../../composition/configuracao.js';
 import type { Registrador } from '../../ports/registrador.js';
@@ -19,6 +22,9 @@ export interface DependenciasDoServidor {
   readonly registrador: Registrador;
   readonly receberDocumento: ReceberDocumento;
   readonly consultarDocumento: ConsultarDocumento;
+  readonly listarDocumentos: ListarDocumentos;
+  readonly obterArquivo: ObterArquivo;
+  readonly reprocessarDocumento: ReprocessarDocumento;
   readonly verificarDependencias: VerificacaoDeDependencias;
 }
 
@@ -117,6 +123,9 @@ export async function criarServidor(deps: DependenciasDoServidor): Promise<Fasti
   await rotasDeDocumentos(app, {
     receberDocumento: deps.receberDocumento,
     consultarDocumento: deps.consultarDocumento,
+    listarDocumentos: deps.listarDocumentos,
+    obterArquivo: deps.obterArquivo,
+    reprocessarDocumento: deps.reprocessarDocumento,
   });
 
   return app;

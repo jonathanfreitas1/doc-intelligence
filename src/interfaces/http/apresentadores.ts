@@ -7,6 +7,7 @@
 
 import type { VisaoDoDocumento } from '../../application/consultar-documento.js';
 import type { ResultadoDeRecebimento } from '../../application/receber-documento.js';
+import type { Documento } from '../../domain/documento.js';
 
 export function apresentarRecebimento(resultado: ResultadoDeRecebimento): Record<string, unknown> {
   const { documento, duplicado, totalDeRecebimentos } = resultado;
@@ -18,6 +19,26 @@ export function apresentarRecebimento(resultado: ResultadoDeRecebimento): Record
     recebidoEm: documento.criadoEm.toISOString(),
     totalDeRecebimentos,
     consultarEm: `/v1/documentos/${documento.id}`,
+  };
+}
+
+/**
+ * Forma resumida, para a listagem.
+ *
+ * Sem campos extraidos de proposito: um GET de lista nao pode virar exportacao
+ * em massa de dado pessoal. Quem precisa dos campos busca o documento
+ * (docs/06, regra 3 da listagem).
+ */
+export function apresentarDocumentoResumido(documento: Documento): Record<string, unknown> {
+  return {
+    id: documento.id,
+    estado: documento.estado,
+    tipo: documento.tipoDetectado,
+    nomeProposto: documento.nomeProposto,
+    confiancaMinima: documento.confiancaMinimaCampos,
+    destino: documento.destinoRoteamento,
+    motivo: documento.motivoRoteamento,
+    criadoEm: documento.criadoEm.toISOString(),
   };
 }
 

@@ -17,10 +17,14 @@ import type { PrismaClient } from './cliente.js';
 interface LinhaDaTarefa {
   id: string;
   documento_id: string;
+  tipo: string;
   tentativas: number;
   correlation_id: string;
   reservada_ate: Date;
 }
+
+/** Tarefa criada por pedido explicito de reprocessamento (RNF-43). */
+const TIPO_REPROCESSAMENTO = 'REPROCESSAR_DOCUMENTO';
 
 export interface OpcoesDaFila {
   /**
@@ -38,6 +42,25 @@ export class PostgresFilaDeTrabalho implements FilaDeTrabalho {
   constructor(prisma: PrismaClient, opcoes: OpcoesDaFila) {
     this.#prisma = prisma;
     this.#leaseMs = opcoes.leaseMs;
+  }
+
+  async enfileirar(dados: {
+    tarefaId: string;
+    documentoId: string;
+    correlationId: string;
+    visivelEm: Date;
+    forcado: boolean;
+  }): Promise<void> {
+    await this.#prisma.tarefa.create({
+      data: {
+        id: dados.tarefaId,
+        documentoId: dados.documentoId,
+        tipo: dados.forcado ? TIPO_REPROCESSAMENTO : 'PROCESSAR_DOCUMENTO',
+        estado: 'PENDENTE',
+        visivelEm: dados.visivelEm,
+        correlationId: dados.correlationId,
+      },
+    });
   }
 
   async reivindicar(worker: string, limite: number): Promise<readonly Tarefa[]> {
@@ -64,7 +87,7 @@ export class PostgresFilaDeTrabalho implements FilaDeTrabalho {
               FOR UPDATE SKIP LOCKED
               LIMIT ${limite}
        )
-      RETURNING "id", "documento_id", "tentativas", "correlation_id", "reservada_ate"
+      RETURNING "id", "documento_id", "tipo", "tentativas", "correlation_id", "reservada_ate"
     `;
 
     return linhas.map((linha) => ({
@@ -73,6 +96,7 @@ export class PostgresFilaDeTrabalho implements FilaDeTrabalho {
       tentativas: linha.tentativas,
       correlationId: linha.correlation_id,
       reservadaAte: linha.reservada_ate,
+      forcado: linha.tipo === TIPO_REPROCESSAMENTO,
     }));
   }
 

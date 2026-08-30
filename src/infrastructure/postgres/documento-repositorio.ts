@@ -16,6 +16,8 @@
 import type { Documento, Recebimento } from '../../domain/documento.js';
 import type {
   DocumentoRepositorio,
+  FiltroDeListagem,
+  PaginaDeDocumentos,
   EntradaDoRegistro,
   ResultadoDoRegistro,
 } from '../../ports/documento-repositorio.js';
@@ -98,6 +100,45 @@ export class PostgresDocumentoRepositorio implements DocumentoRepositorio {
 
       return { situacao: 'DUPLICATA', documento, totalDeRecebimentos };
     });
+  }
+
+  async listar(filtro: FiltroDeListagem): Promise<PaginaDeDocumentos> {
+    const onde: Record<string, unknown> = {};
+
+    if (filtro.estados.length > 0) onde.estado = { in: filtro.estados };
+    if (filtro.tipos.length > 0) onde.tipoDetectado = { in: filtro.tipos };
+    if (filtro.destino !== null) onde.destinoRoteamento = filtro.destino;
+
+    if (filtro.de !== null || filtro.ate !== null) {
+      onde.criadoEm = {
+        ...(filtro.de !== null ? { gte: filtro.de } : {}),
+        ...(filtro.ate !== null ? { lte: filtro.ate } : {}),
+      };
+    }
+
+    // Keyset: (criadoEm, id) estritamente menor que a ultima chave lida. O
+    // Prisma nao expressa comparacao de tupla, entao o OR abaixo faz o mesmo
+    // papel, usando o indice (criado_em DESC, id DESC).
+    if (filtro.apos !== null) {
+      onde.OR = [
+        { criadoEm: { lt: filtro.apos.criadoEm } },
+        { criadoEm: filtro.apos.criadoEm, id: { lt: filtro.apos.id } },
+      ];
+    }
+
+    // Uma linha a mais que o limite: e assim que se sabe que ha proxima pagina
+    // sem contar o conjunto inteiro, o que seria caro e estaria errado no
+    // instante seguinte (docs/06, regra 2 da listagem).
+    const linhas = await this.#prisma.documento.findMany({
+      where: onde,
+      orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }],
+      take: filtro.limite + 1,
+    });
+
+    return {
+      itens: linhas.slice(0, filtro.limite).map(paraDominio),
+      temMais: linhas.length > filtro.limite,
+    };
   }
 
   async buscarPorId(id: string): Promise<Documento | null> {

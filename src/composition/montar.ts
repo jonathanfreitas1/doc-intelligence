@@ -7,7 +7,10 @@
  */
 
 import { ConsultarDocumento } from '../application/consultar-documento.js';
+import { ListarDocumentos } from '../application/listar-documentos.js';
+import { ObterArquivo } from '../application/obter-arquivo.js';
 import { ProcessarDocumento } from '../application/processar-documento.js';
+import { ReprocessarDocumento } from '../application/reprocessar-documento.js';
 import { ReceberDocumento } from '../application/receber-documento.js';
 import { GeradorUlid } from '../infrastructure/gerador-ulid.js';
 import { ArmazenamentoEmDisco } from '../infrastructure/armazenamento/em-disco.js';
@@ -29,6 +32,9 @@ export interface Aplicacao {
   readonly registrador: Registrador;
   readonly receberDocumento: ReceberDocumento;
   readonly consultarDocumento: ConsultarDocumento;
+  readonly listarDocumentos: ListarDocumentos;
+  readonly obterArquivo: ObterArquivo;
+  readonly reprocessarDocumento: ReprocessarDocumento;
   readonly fila: FilaDeTrabalho;
   readonly extrator: ExtratorMock;
   /** Criado sob demanda: o processo da API não precisa de um laço rodando. */
@@ -72,6 +78,18 @@ export function montarAplicacao(configuracao: Configuracao): Aplicacao {
     }),
 
     consultarDocumento: new ConsultarDocumento({ repositorio, processamento }),
+
+    listarDocumentos: new ListarDocumentos({ repositorio }),
+
+    obterArquivo: new ObterArquivo({ repositorio, armazenamento, registrador }),
+
+    reprocessarDocumento: new ReprocessarDocumento({
+      repositorio,
+      fila,
+      relogio,
+      ids,
+      registrador,
+    }),
 
     fila,
     extrator,

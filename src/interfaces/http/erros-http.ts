@@ -12,6 +12,9 @@
 
 import { ArquivoRecusado } from '../../application/receber-documento.js';
 import { DocumentoNaoEncontrado } from '../../application/consultar-documento.js';
+import { CursorInvalido } from '../../application/listar-documentos.js';
+import { ArquivoIndisponivel } from '../../application/obter-arquivo.js';
+import { ReprocessamentoInvalido } from '../../application/reprocessar-documento.js';
 import type { MotivoDeRecusa } from '../../domain/arquivo.js';
 
 export interface CorpoDeErro {
@@ -95,6 +98,36 @@ export function traduzirErro(erro: unknown): ErroTraduzido {
       status: 404,
       codigo: 'DOCUMENTO_NAO_ENCONTRADO',
       mensagem: 'Documento não encontrado.',
+      inesperado: false,
+    };
+  }
+
+  if (erro instanceof ArquivoIndisponivel) {
+    // 410, e nao 404: o registro existe, o binario e que nao esta la. A
+    // distincao importa para quem consome decidir se reprocessa ou reenvia.
+    return {
+      status: 410,
+      codigo: 'ARQUIVO_INDISPONIVEL',
+      mensagem: 'O arquivo original não está disponível.',
+      inesperado: false,
+    };
+  }
+
+  if (erro instanceof ReprocessamentoInvalido) {
+    return {
+      status: 409,
+      codigo: 'ESTADO_INVALIDO',
+      mensagem: erro.message,
+      detalhes: { estadoAtual: erro.estadoAtual },
+      inesperado: false,
+    };
+  }
+
+  if (erro instanceof CursorInvalido) {
+    return {
+      status: 400,
+      codigo: 'CURSOR_INVALIDO',
+      mensagem: erro.message,
       inesperado: false,
     };
   }

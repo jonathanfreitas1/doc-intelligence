@@ -24,6 +24,9 @@ const servidor = await criarServidor({
   registrador: aplicacao.registrador,
   receberDocumento: aplicacao.receberDocumento,
   consultarDocumento: aplicacao.consultarDocumento,
+  listarDocumentos: aplicacao.listarDocumentos,
+  obterArquivo: aplicacao.obterArquivo,
+  reprocessarDocumento: aplicacao.reprocessarDocumento,
   verificarDependencias: aplicacao.verificarDependencias,
 });
 
