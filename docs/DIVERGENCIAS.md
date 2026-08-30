@@ -53,6 +53,52 @@ continua rodando. Nenhum requisito muda.
 foi "uma versão LTS recente do Node", e o número específico é detalhe de
 ambiente, não de arquitetura.
 
+---
+
+### D-003 · Prompts do modelo: índice em `src/`, textos em `prompts/` — 2026-08-30
+
+**Especificação dizia:** [ADR-006](adr/ADR-006-prompts-versionados.md) prevê a
+estrutura `prompts/{tipo}/v{n}.md` mais um `prompts/indice.ts` na raiz.
+
+**O que será implementado:** os `.md` continuam em `prompts/`, como previsto;
+o índice vira `src/infrastructure/extrator/catalogo-de-prompts.ts`.
+
+**Por quê:** `rootDir` é `src/`, e um `.ts` fora dali quebra a emissão. Mover
+os `.md` para dentro de `src/` seria pior: o ponto do ADR-006 é que prompt é
+regra de negócio revisada em pull request, e enterrá-lo na árvore de código o
+esconde de quem revisa.
+
+**Efeito:** nenhum requisito muda. A propriedade que o ADR-006 protege —
+prompt versionado, com diff legível, subindo junto com o schema que o valida —
+é preservada integralmente.
+
+**Encaminhamento:** aceito. Implementação na etapa 7 do plano.
+
+---
+
+### D-004 · Sétima porta: `GeradorDeId` — 2026-08-30
+
+**Especificação dizia:** [`05-arquitetura.md`](05-arquitetura.md) §5.2 lista
+seis portas: `DocumentoRepositorio`, `ArmazenamentoDeArquivos`,
+`FilaDeTrabalho`, `ExtratorDeDocumento`, `Relogio` e `Registrador`.
+
+**O que foi implementado:** uma sétima, `GeradorDeId`.
+
+**Por quê:** identificadores são gerados com ULID, que é não-determinístico — a
+mesma razão pela qual `Relogio` já era porta. Sem ela, ou o caso de uso importa
+`ulid` direto (e deixa de ser testável de forma determinística), ou o id sobe
+até a borda HTTP só para ser injetado, o que espalha a decisão.
+
+O critério do [ADR-003](adr/ADR-003-hexagonal-parcial.md) para criar porta é
+"duas implementações previstas **ou** a dependência torna o teste impossível".
+Este caso é o segundo, e é exatamente o mesmo do `Relogio` — que a
+especificação já aceitava.
+
+**Efeito:** nenhum requisito muda; uma interface de um método a mais.
+
+**Encaminhamento:** aceito. Se a especificação for revisada, `§5.2` passa a
+listar sete portas.
+
 ## Modelo de entrada
 
 ```
