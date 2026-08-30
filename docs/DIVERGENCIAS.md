@@ -216,3 +216,29 @@ usam prompts distintos.
 **Efeito:** <requisitos, critérios de aceite ou ADRs afetados>
 **Encaminhamento:** <especificação atualizada / ADR sucessor criado / aceito como está>
 ```
+
+---
+
+### D-009 · Nona porta: RegistroDeAuditoria — 2026-08-30
+
+**Especificação dizia:** [05-arquitetura.md](05-arquitetura.md) §5.2 lista seis
+portas; D-004 e D-007 acrescentaram a sétima e a oitava.
+
+**O que foi implementado:** uma nona, para a trilha de auditoria.
+
+**Por quê:** auditoria e log são coisas diferentes, e a especificação já dizia
+isso em [11-observabilidade.md](11-observabilidade.md) §11.1 — log é
+operacional, efêmero e nunca contém dado pessoal; auditoria é dado de negócio,
+permanente, e contém dado pessoal quando essa é justamente a finalidade. Usar a
+porta Registrador para as duas coisas apagaria a distinção que a própria
+especificação estabelece, e a regra de nenhum dado pessoal em log deixaria de
+poder ser absoluta.
+
+**Efeito:** nenhum requisito muda. O adaptador nunca lança: auditoria que
+derruba a operação principal transforma um problema de observabilidade em
+indisponibilidade.
+
+**Encaminhamento:** aceito. Numa revisão, §5.2 passa a listar nove portas — e
+vale registrar o padrão: das três portas acrescentadas, nenhuma foi
+flexibilidade especulativa; todas apareceram por uma exigência que a própria
+especificação já fazia em outro documento.
