@@ -4,7 +4,10 @@
     "lib": ["ES2023"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "rootDir": "src",
+    // Sem `rootDir` aqui de propósito: este arquivo serve ao typecheck e ao
+    // editor, que precisam enxergar `src/` e `testes/` juntos — um teste
+    // unitário em `src/` importa dublês de `testes/dubles/`. Quem emite é o
+    // tsconfig.build.json, e lá o `rootDir` existe e exclui os testes.
     "outDir": "dist",
 
     "strict": true,

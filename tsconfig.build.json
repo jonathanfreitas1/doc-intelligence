@@ -1,5 +1,10 @@
 {
   "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // Só a emissão precisa de rootDir — e aqui os testes já estão fora, então
+    // nada de `testes/` acaba no artefato de produção.
+    "rootDir": "src"
+  },
   "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist", "testes", "src/**/*.teste.ts"]
 }
