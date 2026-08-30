@@ -17,7 +17,10 @@
  * documento (estoura no worker) — RF-M4.
  */
 
+import type { DestinoDeRoteamento } from '../domain/confianca.js';
 import type { Canal, Documento, Recebimento } from '../domain/documento.js';
+import type { EstadoDocumento } from '../domain/estado.js';
+import type { TipoDocumento } from '../domain/tipo-documento.js';
 
 export interface DadosDoRecebimento {
   readonly id: string;
@@ -56,8 +59,33 @@ export type ResultadoDoRegistro =
       readonly totalDeRecebimentos: number;
     };
 
+export interface FiltroDeListagem {
+  readonly estados: readonly EstadoDocumento[];
+  readonly tipos: readonly TipoDocumento[];
+  readonly destino: DestinoDeRoteamento | null;
+  readonly de: Date | null;
+  readonly ate: Date | null;
+  readonly limite: number;
+  /** Última chave lida, para a paginação por keyset. */
+  readonly apos: { readonly criadoEm: Date; readonly id: string } | null;
+}
+
+export interface PaginaDeDocumentos {
+  readonly itens: readonly Documento[];
+  readonly temMais: boolean;
+}
+
 export interface DocumentoRepositorio {
   registrarRecebimento(entrada: EntradaDoRegistro): Promise<ResultadoDoRegistro>;
+
+  /**
+   * Paginação por keyset, não por `offset` (docs/06).
+   *
+   * Este sistema insere o tempo todo: com `offset`, um documento novo entrando
+   * entre duas páginas empurra os demais e o cliente pula ou repete registros.
+   * A chave é `(criadoEm DESC, id DESC)`, e o ULID desempata sem ambiguidade.
+   */
+  listar(filtro: FiltroDeListagem): Promise<PaginaDeDocumentos>;
 
   buscarPorId(id: string): Promise<Documento | null>;
 

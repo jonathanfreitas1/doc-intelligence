@@ -18,9 +18,26 @@ export interface Tarefa {
   readonly tentativas: number;
   readonly correlationId: string;
   readonly reservadaAte: Date;
+  /**
+   * Reprocessamento pedido explicitamente. Faz o processamento PULAR a guarda
+   * de idempotência: aqui o objetivo é justamente pagar de novo por um
+   * resultado novo (RNF-43) — depois de mudar um prompt, por exemplo.
+   */
+  readonly forcado: boolean;
 }
 
 export interface FilaDeTrabalho {
+  /**
+   * Enfileira trabalho para um documento que já existe. O recebimento cria sua
+   * tarefa na mesma transação do documento; esta serve ao reprocessamento.
+   */
+  enfileirar(dados: {
+    tarefaId: string;
+    documentoId: string;
+    correlationId: string;
+    visivelEm: Date;
+    forcado: boolean;
+  }): Promise<void>;
   /**
    * Reivindica até `limite` tarefas, marcando-as como reservadas na MESMA
    * instrução que as seleciona — não há janela entre "escolhi" e "reservei".
