@@ -90,6 +90,11 @@ beforeAll(async () => {
     ]),
     diretorioDeArmazenamento: armazenamento,
     tamanhoMaximoBytes: 20_000,
+    workerId: 'worker-de-teste',
+    leaseTarefaMs: 300_000,
+    workerLote: 1,
+    workerIntervaloOciosoMs: 1_000,
+    workerRecuperacaoMs: 30_000,
   };
 
   const aplicacao = montarAplicacao(configuracao);
