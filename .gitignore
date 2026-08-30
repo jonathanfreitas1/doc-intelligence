@@ -19,6 +19,12 @@ storage/
 # logs
 *.log
 
+# transcrições cruas de sessão do agente — nunca versionar.
+# Carregam o contexto completo da máquina (outros projetos, memória, caminhos,
+# e-mail) e violariam a regra de "nenhum dado real de cliente".
+# O que vai ao repositório são os prompts extraídos: docs/registro-de-ia/prompts/
+*.jsonl
+
 # sistema operacional e editores
 .DS_Store
 Thumbs.db
