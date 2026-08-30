@@ -16,6 +16,7 @@ import type { DocumentoRepositorio } from '../ports/documento-repositorio.js';
 import type { FilaDeTrabalho } from '../ports/fila-de-trabalho.js';
 import type { GeradorDeId } from '../ports/gerador-de-id.js';
 import type { Registrador } from '../ports/registrador.js';
+import type { RegistroDeAuditoria } from '../ports/registro-de-auditoria.js';
 import type { Relogio } from '../ports/relogio.js';
 import { DocumentoNaoEncontrado } from './consultar-documento.js';
 
@@ -51,6 +52,7 @@ export class ReprocessarDocumento {
   readonly #relogio: Relogio;
   readonly #ids: GeradorDeId;
   readonly #registrador: Registrador;
+  readonly #auditoria: RegistroDeAuditoria;
 
   constructor(deps: {
     repositorio: DocumentoRepositorio;
@@ -58,12 +60,14 @@ export class ReprocessarDocumento {
     relogio: Relogio;
     ids: GeradorDeId;
     registrador: Registrador;
+    auditoria: RegistroDeAuditoria;
   }) {
     this.#repositorio = deps.repositorio;
     this.#fila = deps.fila;
     this.#relogio = deps.relogio;
     this.#ids = deps.ids;
     this.#registrador = deps.registrador;
+    this.#auditoria = deps.auditoria;
   }
 
   async executar(comando: ComandoDeReprocessamento): Promise<ResultadoDeReprocessamento> {
@@ -93,6 +97,21 @@ export class ReprocessarDocumento {
       solicitante: comando.solicitadoPor,
       estadoAnterior: documento.estado,
       motivo: comando.motivo,
+    });
+
+    // O motivo vai para a auditoria, e nao so para o log: reprocessamento sem
+    // motivo registrado vira um misterio em tres meses (docs/06, regra 4).
+    await this.#auditoria.registrar({
+      id: this.#ids.gerar(),
+      entidade: 'documento',
+      entidadeId: documento.id,
+      acao: 'REPROCESSAMENTO_SOLICITADO',
+      ator: comando.solicitadoPor,
+      atorTipo: 'API_KEY',
+      dadosAntes: { estado: documento.estado },
+      motivo: comando.motivo,
+      correlationId: comando.correlationId,
+      ocorridoEm: this.#relogio.agora(),
     });
 
     return { documento, tarefaId };

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   ArmazenamentoEmMemoria,
+  AuditoriaEmMemoria,
   GeradorSequencial,
   RegistradorEmMemoria,
   RelogioFixo,
@@ -18,18 +19,21 @@ const OUTRO_CONTEUDO = Buffer.from('outro documento, outros bytes');
 let repositorio: RepositorioEmMemoria;
 let armazenamento: ArmazenamentoEmMemoria;
 let registrador: RegistradorEmMemoria;
+let auditoria: AuditoriaEmMemoria;
 let caso: ReceberDocumento;
 
 beforeEach(() => {
   repositorio = new RepositorioEmMemoria();
   armazenamento = new ArmazenamentoEmMemoria();
   registrador = new RegistradorEmMemoria();
+  auditoria = new AuditoriaEmMemoria();
   caso = new ReceberDocumento({
     repositorio,
     armazenamento,
     relogio: new RelogioFixo(),
     ids: new GeradorSequencial(),
     registrador,
+    auditoria,
     tamanhoMaximoBytes: 1_000,
   });
 });

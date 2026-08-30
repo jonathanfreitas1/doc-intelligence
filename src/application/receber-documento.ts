@@ -19,6 +19,7 @@ import type { ArmazenamentoDeArquivos } from '../ports/armazenamento-de-arquivos
 import type { DocumentoRepositorio } from '../ports/documento-repositorio.js';
 import type { GeradorDeId } from '../ports/gerador-de-id.js';
 import type { Registrador } from '../ports/registrador.js';
+import type { RegistroDeAuditoria } from '../ports/registro-de-auditoria.js';
 import type { Relogio } from '../ports/relogio.js';
 
 export interface ComandoReceberDocumento {
@@ -56,6 +57,7 @@ export interface DependenciasDeRecebimento {
   readonly relogio: Relogio;
   readonly ids: GeradorDeId;
   readonly registrador: Registrador;
+  readonly auditoria: RegistroDeAuditoria;
   readonly tamanhoMaximoBytes: number;
 }
 
@@ -188,6 +190,25 @@ export class ReceberDocumento {
         hashPrefixo: recebido.hashConteudo.slice(0, 12),
       });
     }
+
+    // Auditoria depois do log e sem await bloqueante do resultado: ela nunca
+    // lanca, entao nao pode impedir a resposta ao cliente.
+    await this.#deps.auditoria.registrar({
+      id: ids.gerar(),
+      entidade: 'documento',
+      entidadeId: resultado.documento.id,
+      acao: duplicado ? 'DUPLICATA_DETECTADA' : 'DOCUMENTO_RECEBIDO',
+      ator: comando.recebidoPor,
+      atorTipo: 'API_KEY',
+      dadosDepois: {
+        canal: comando.canal,
+        mimeType: validacao.mimeType,
+        tamanhoBytes: recebido.tamanhoBytes,
+        totalDeRecebimentos: resultado.totalDeRecebimentos,
+      },
+      correlationId: comando.correlationId,
+      ocorridoEm: agora,
+    });
 
     return {
       documento: resultado.documento,

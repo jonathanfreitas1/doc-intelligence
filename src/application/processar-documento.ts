@@ -42,6 +42,7 @@ import type {
   ProcessamentoRepositorio,
 } from '../ports/processamento-repositorio.js';
 import type { Registrador } from '../ports/registrador.js';
+import type { RegistroDeAuditoria } from '../ports/registro-de-auditoria.js';
 import type { Relogio } from '../ports/relogio.js';
 
 export interface OpcoesDeProcessamento {
@@ -57,6 +58,7 @@ export interface DependenciasDeProcessamento {
   readonly relogio: Relogio;
   readonly ids: GeradorDeId;
   readonly registrador: Registrador;
+  readonly auditoria: RegistroDeAuditoria;
   readonly opcoes: OpcoesDeProcessamento;
   /** Injetado para que o jitter do backoff não torne o teste intermitente. */
   readonly sortear?: () => number;
@@ -207,6 +209,23 @@ export class ProcessarDocumento {
       estado: emConferencia ? 'AGUARDANDO_CONFERENCIA' : 'PROCESSADO',
       itemDeConferenciaId: emConferencia ? this.#d.ids.gerar() : null,
       agora,
+    });
+
+    await this.#d.auditoria.registrar({
+      id: this.#d.ids.gerar(),
+      entidade: 'documento',
+      entidadeId: documento.id,
+      acao: emConferencia ? 'DOCUMENTO_ROTEADO_PARA_CONFERENCIA' : 'PROCESSAMENTO_CONCLUIDO',
+      ator: 'worker',
+      atorTipo: 'SISTEMA',
+      dadosDepois: {
+        tipo,
+        destino: decisao.destino,
+        motivo: decisao.motivo,
+        confiancaClassificacao: confiancaDaClassificacao,
+      },
+      correlationId: tarefa.correlationId,
+      ocorridoEm: agora,
     });
 
     log.registrar('info', 'processamento.concluido', {
@@ -394,6 +413,18 @@ export class ProcessarDocumento {
     });
 
     await this.#d.fila.falhar(tarefa.id, worker, categoria);
+
+    await this.#d.auditoria.registrar({
+      id: this.#d.ids.gerar(),
+      entidade: 'documento',
+      entidadeId: documentoId,
+      acao: 'PROCESSAMENTO_FALHOU',
+      ator: 'worker',
+      atorTipo: 'SISTEMA',
+      dadosDepois: { erroCategoria: categoria, estadoFinal: estado },
+      correlationId: tarefa.correlationId,
+      ocorridoEm: this.#d.relogio.agora(),
+    });
 
     log.registrar('error', 'processamento.falha_permanente', {
       erroCategoria: categoria,
