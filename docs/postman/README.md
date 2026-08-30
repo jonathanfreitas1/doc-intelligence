@@ -13,6 +13,21 @@ No Postman: **Import** → arraste os dois arquivos.
 
 Selecione o ambiente **DOC Intelligence — local** no canto superior direito.
 
+### Preencha a chave
+
+A variável `chave` vem **vazia de propósito**, e você precisa preenchê-la:
+*Environments* → *DOC Intelligence — local* → campo `chave` → cole o valor de
+`CHAVES_DE_API` no seu `.env` (por padrão, `troque-esta-chave-local`).
+
+Ela é um campo do tipo *secret*, então o Postman a esconde depois de salva.
+
+**Por que não vem preenchida:** um arquivo de ambiente do Postman com um campo
+`secret` já com valor é exatamente o formato em que credenciais reais vazam para
+repositórios — a ponto de o próprio Postman avisar ao importar. Aqui seria só um
+placeholder inofensivo, mas versionar o padrão ensina o hábito errado, e este
+projeto tem um capítulo inteiro sobre não deixar dado onde não deveria
+([12-seguranca-e-privacidade.md](../12-seguranca-e-privacidade.md)).
+
 ## Antes de rodar
 
 Dois processos precisam estar no ar. Em terminais separados:
