@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verificar:
+    name: lint · typecheck · testes
+    runs-on: ubuntu-latest
+
+    services:
+      # Os testes de integração (etapa 3 em diante) falam com um Postgres real.
+      # Os de domínio e aplicação não precisam dele e rodam sem rede.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: docint
+          POSTGRES_PASSWORD: docint_local
+          POSTGRES_DB: docint_teste
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U docint"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql://docint:docint_local@localhost:5433/docint_teste?schema=public
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      # A fronteira entre camadas é regra de lint (ADR-003). Se este passo
+      # falhar, o domínio passou a depender de infraestrutura — e isso é um
+      # defeito de arquitetura, não um detalhe de estilo.
+      - name: Fronteiras entre camadas e lint
+        run: npm run lint
+
+      - name: Tipos
+        run: npm run typecheck
+
+      - name: Testes
+        run: npm test

@@ -1,0 +1,30 @@
+# Sobe as dependências de infraestrutura para desenvolvimento e teste.
+# A aplicação roda fora do compose (`npm run dev:api`), de propósito: o ciclo de
+# edição fica mais rápido e o avaliador vê os logs direto no terminal.
+#
+#   docker compose up -d
+#   npm run db:migrate
+#   npm run dev:api
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: doc-intelligence-postgres
+    environment:
+      POSTGRES_USER: docint
+      POSTGRES_PASSWORD: docint_local
+      POSTGRES_DB: docint
+    ports:
+      - '5433:5432'
+    volumes:
+      - postgres-dados:/var/lib/postgresql/data
+    healthcheck:
+      # A migração e os testes esperam por este healthcheck em vez de dormir um
+      # número arbitrário de segundos.
+      test: ['CMD-SHELL', 'pg_isready -U docint -d docint']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-dados:
