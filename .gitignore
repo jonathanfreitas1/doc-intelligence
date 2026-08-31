@@ -19,6 +19,13 @@ storage/
 # logs
 *.log
 
+# Guia de estudos — material de apoio pessoal, fora da entrega.
+# Os arquivos continuam em disco; só não são versionados. Para regerar o PDF:
+#   python3 scripts/gerar-guia-de-estudos.py docs/guia-de-estudos guia-de-estudos.pdf
+guia-de-estudos.pdf
+docs/guia-de-estudos/
+scripts/gerar-guia-de-estudos.py
+
 # transcrições cruas de sessão do agente — nunca versionar.
 # Carregam o contexto completo da máquina (outros projetos, memória, caminhos,
 # e-mail) e violariam a regra de "nenhum dado real de cliente".
