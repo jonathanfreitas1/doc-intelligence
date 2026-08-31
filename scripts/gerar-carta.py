@@ -115,10 +115,15 @@ TEXTO = [
 
     (SECAO, "4. Quanto tempo isso tudo levou"),
     (CORPO,
-     "Pouco menos de quatro horas de trabalho contínuo, das 15h27 às 19h10 — o intervalo entre o "
-     "primeiro prompt e o último commit. Aproximadamente uma hora na especificação, <b>antes de "
-     "qualquer código</b>, e o restante nas nove etapas de implementação. O resultado são 35 commits, "
-     "cerca de 17 mil linhas versionadas e 240 testes."),
+     "<b>Cerca de seis horas</b>, num único dia. Dessas, três horas e quarenta e cinco minutos "
+     "foram de trabalho contínuo com o agente — das 15h27 às 19h10, o intervalo entre o primeiro "
+     "prompt e o último commit —, com aproximadamente uma hora dedicada à especificação <b>antes "
+     "de qualquer código</b> e o restante nas nove etapas de implementação. As pouco mais de duas "
+     "horas seguintes foram revisão do que havia sido produzido e testes manuais da API, que é "
+     "onde encontrei coisas que a suíte não pegava."),
+    (CORPO,
+     "O resultado são 41 commits, cerca de 18 mil linhas versionadas e 240 testes — 147 unitários "
+     "que rodam em meio segundo sem infraestrutura, e 93 de integração contra PostgreSQL real."),
     (CORPO,
      "Trabalhei com Claude Code o tempo todo, e o registro está no repositório: os prompts na íntegra "
      "e em ordem, a instrução do agente e um relato do que ele errou. Entre os erros, um travamento "
